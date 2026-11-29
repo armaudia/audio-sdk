@@ -11,6 +11,9 @@ API/ABI/default/descriptor/registry/shared build/CI change, no Vosk source,
 model, wheel, runtime download/execution/load, no real corpus, no listening, no
 device timing, no benchmark, and no release claim.
 
+Exact task identity: id `SDK-VOSK`, component `vosk`, branch `swarm/SDK-VOSK`,
+base `b76f0788c22a613b60f11d2084f9dc979aaccb04`, acceptance profile `Rate`.
+
 ## Decision
 
 - `status`: `incomplete`
@@ -27,20 +30,43 @@ blockers and fail-closed gates.
 
 ## Stable linked-row identity
 
-This package gates on stable linked-row identity only. It never hashes the
-mutable full `plan/swarm/TASKS.json`. `linked_row_identity` stores the stable
-projection and SHA-256 for `SDK-VOSK` and dependency/foundation rows.
+This package gates on stable linked-row identity only. It never hashes or reads
+the mutable full `plan/swarm/TASKS.json`. `linked_row_identity` stores the
+stable projection and SHA-256 for `SDK-VOSK` and dependency/foundation rows.
 
-## Pinned inputs
+## Pinned inputs and clean-checkout fixtures
 
-- `audio-benchmark-platform/plan/swarm/VERIFICATION.md` (Rate profile).
-- `audio-benchmark-platform/plan/INVENTORY.json` (stable component identity).
-- `audio-benchmark-platform/plan/audio-sdk/README.md`.
-- `cpp-library/pipeline-validation/playback-speed-candidates.md`.
-- SDK boundary pins: `CONTRACTS.md`, `api/include/audio_sdk/provider_v0.h`,
-  `api/include/audio_sdk/session_v0.h`, `docs/provider-intake.md`.
-- Sibling boundary pin: `docs/task-evidence/vosk-small-en-us-0-15-playback-gate/report.json`
-  (separate component; not inherited as Vosk qualification).
+The four read-only documentation inputs are copied byte-for-byte into the
+package under `fixtures/`:
+
+- `fixtures/VERIFICATION.md` ← `audio-benchmark-platform/plan/swarm/VERIFICATION.md` (Rate profile).
+- `fixtures/INVENTORY.json` ← `audio-benchmark-platform/plan/INVENTORY.json` (stable component identity).
+- `fixtures/audio-sdk-plan-README.md` ← `audio-benchmark-platform/plan/audio-sdk/README.md`.
+- `fixtures/playback-speed-candidates.md` ← `cpp-library/pipeline-validation/playback-speed-candidates.md`.
+
+Each snapshot's SHA-256 equals the recorded source path digest. `verify.py`
+checks these package-local bytes only; it does not consult the parent workspace
+layout or any mutable board. SDK boundary pins are read from the checkout
+itself: `CONTRACTS.md`, `api/include/audio_sdk/provider_v0.h`,
+`api/include/audio_sdk/session_v0.h`, `docs/provider-intake.md`, and the sibling
+`docs/task-evidence/vosk-small-en-us-0-15-playback-gate/report.json` (a separate
+component, never inherited as Vosk qualification).
+
+## Digest contract (corrected)
+
+`report.json` is canonical JSON (sorted keys, compact separators, UTF-8, one
+trailing LF). `report.json.sha256` contains the SHA-256 of the exact committed
+`report.json` file bytes in `sha256sum` form:
+
+```text
+<sha256-of-report.json-bytes>  report.json
+```
+
+The report contains no self-referential `report_sha256` field and no digest of
+a body with fields removed. `verify.py` recomputes the canonical bytes from the
+pinned inputs and rejects any committed byte drift or sidecar mismatch. It is
+read-only; regeneration is exercised by `run.py` and the tests, not by the
+verifier.
 
 ## Rate profile (all blocked/not qualified)
 
@@ -58,7 +84,7 @@ requirements are blocked and non-qualifying.
 | RG-01 | blocked | Exact immutable Vosk source revision, complete license/NOTICE/dependency provenance, reviewed terms. |
 | RG-02 | blocked | Exact model archive/checkpoint IDs, immutable digests, model cards/licenses, reviewed acquisition/evaluation/redistribution/output-use rights. |
 | RG-03 | blocked | Pinned runtime/wheel/archive, lock, offline install/load proof, reviewed runtime license/notice. |
-| RG-04 | blocked | Separately reviewed opt-in adapter boundary preserving installed v0 geometry/ABI/default/registry/shared build. |
+| RG-04 | blocked | Separately reviewed opt-in adapter boundary preserving installed v0 behavior, no default selection, no ABI/registry/shared-build change. |
 | RG-05 | blocked | Deterministic conformance, strict invalid/nonfinite/missing/adverse rejection, 3x cold-start byte-identical qualifying artifacts. |
 | RG-06 | blocked | Rights-cleared matched Rate-profile evidence with required controls and speech-preservation measurements. |
 | RG-07 | blocked | Paced target-device CPU/memory/deadline/availability/failure measurements with exact provenance. |
@@ -82,8 +108,14 @@ requirements are blocked and non-qualifying.
 
 ## Reproduction
 
+Use pinned CPython 3.12.16 with `PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0`:
+
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 docs/task-evidence/vosk/run.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 docs/task-evidence/vosk/run.py --all
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 -m unittest -v docs/task-evidence/vosk/test_reference.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 docs/task-evidence/vosk/verify.py
 ```
+
+`run.py --all` regenerates `contract.json`, `report.json`,
+`report.json.sha256` and `SOURCES.sha256`. Three cold-start regenerations in a
+clean detached checkout must be byte-identical. `verify.py` only reads.

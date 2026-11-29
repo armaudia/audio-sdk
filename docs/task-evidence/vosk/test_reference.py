@@ -28,6 +28,9 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(c1, c2)
         self.assertEqual(r1, r2)
         self.assertEqual(reference.canonical_bytes(r1), reference.canonical_bytes(r2))
+        self.assertNotIn("report_sha256", r1)
+        self.assertEqual(r1["schema_id"], "audio-sdk/task-evidence-report/0.4")
+        self.assertEqual(r1["base_commit"], "b76f0788c22a613b60f11d2084f9dc979aaccb04")
 
     def test_decision_and_gates(self):
         report = reference.build_report()
@@ -61,6 +64,14 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(lri["projection"]["id"], "SDK-VOSK")
         self.assertEqual(lri["sha256"], reference.sha256_bytes(reference.canonical_bytes(lri["projection"])))
 
+    def test_source_snapshots_are_local_and_byte_exact(self):
+        for rel, expected in reference.SOURCE_PINS.items():
+            p = reference.resolve_source(rel)
+            self.assertTrue(p.is_relative_to(HERE))
+            self.assertTrue(p.is_file())
+            self.assertEqual(reference.sha256_file(p), expected)
+        self.assertFalse(hasattr(reference, "AUDIO_ROOT"))
+
     def test_absence_probe_shape(self):
         a = reference.probe_absence()
         self.assertTrue(a["all_absent"])
@@ -69,17 +80,25 @@ class ReferenceTests(unittest.TestCase):
         self.assertFalse(a["download_attempted"])
 
     def test_run_regenerates_byte_identical(self):
-        before = (HERE / "report.json").read_bytes() if (HERE / "report.json").exists() else b""
-        run.main([])
-        a = (HERE / "report.json").read_bytes()
-        run.main([])
-        b = (HERE / "report.json").read_bytes()
-        run.main([])
-        c = (HERE / "report.json").read_bytes()
-        self.assertEqual(a, b)
-        self.assertEqual(b, c)
+        names = ("contract.json", "report.json", "report.json.sha256", "SOURCES.sha256")
+        before = {n: (HERE / n).read_bytes() for n in names if (HERE / n).exists()}
+        observed = []
+        for _ in range(3):
+            run.main([])
+            observed.append({n: (HERE / n).read_bytes() for n in names})
+        for snapshot in observed:
+            self.assertEqual(snapshot, observed[0])
         if before:
-            self.assertEqual(before, a)
+            self.assertEqual(observed[0], before)
+        report_bytes = observed[0]["report.json"]
+        digest = reference.sha256_bytes(report_bytes)
+        self.assertEqual(
+            observed[0]["report.json.sha256"], (digest + "  report.json\n").encode("ascii")
+        )
+        self.assertEqual(
+            report_bytes,
+            reference.canonical_bytes(reference.load_strict_json(HERE / "report.json")),
+        )
 
 
 class ScopeRegressionTests(unittest.TestCase):
