@@ -57,8 +57,12 @@ class ReferenceTest(unittest.TestCase):
 
     def test_report_digest_and_sources_manifest(self) -> None:
         report = reference.build_report()
+        self.assertNotIn("report_sha256", report)
+        canonical = reference.canonical_bytes(report)
+        digest = reference.sha256_bytes(canonical)
         sidecar = (reference.HERE / "report.json.sha256").read_text(encoding="utf-8")
-        self.assertEqual(sidecar, f"{report['report_sha256']}  report.json\n")
+        self.assertEqual(sidecar, f"{digest}  report.json\n")
+        self.assertEqual((reference.HERE / "report.json").read_bytes(), canonical)
         manifest = reference.sources_manifest()
         self.assertEqual((reference.HERE / "SOURCES.sha256").read_text(encoding="utf-8"), manifest)
         for line in manifest.splitlines():

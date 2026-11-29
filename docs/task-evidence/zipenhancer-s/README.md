@@ -76,7 +76,9 @@ source or runtime is included in this package.
 `verify.py` resolves only files inside this package and in the same SDK git
 checkout. External workspace source pins are recorded provenance and are not
 read. It reproduces all generated artifacts three times and requires byte
-identity. `SOURCES.sha256` lists every package file other than itself.
+identity. `report.json.sha256` is the SHA-256 of the exact canonical
+`report.json` bytes; no self-referential digest field is stored in the report.
+`SOURCES.sha256` lists every package file other than itself.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 \

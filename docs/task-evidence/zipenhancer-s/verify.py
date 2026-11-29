@@ -61,8 +61,10 @@ def check_report_digest(report: dict) -> str:
     sidecar = (reference.HERE / "report.json.sha256").read_text(encoding="utf-8")
     if sidecar != f"{digest}  report.json\n":
         fail("report_sha256_sidecar_mismatch")
-    if report.get("report_sha256") != digest:
-        fail("report_internal_sha256_mismatch")
+    if reference.sha256_file(reference.HERE / "report.json") != digest:
+        fail("canonical_report_bytes_sha256_mismatch")
+    if "report_sha256" in report:
+        fail("self_referential_report_sha256_forbidden")
     if report.get("contract_sha256") != reference.sha256_bytes(
         reference.canonical_bytes(reference.build_contract())
     ):

@@ -504,8 +504,8 @@ def build_contract() -> dict[str, Any]:
 
 
 def report_digest(report: dict[str, Any]) -> str:
-    body = {key: value for key, value in report.items() if key != "report_sha256"}
-    return sha256_bytes(canonical_bytes(body))
+    """SHA-256 of the exact canonical report bytes written to report.json."""
+    return sha256_bytes(canonical_bytes(report))
 
 
 def build_report() -> dict[str, Any]:
@@ -522,7 +522,6 @@ def build_report() -> dict[str, Any]:
         "PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 -m unittest -v docs/task-evidence/zipenhancer-s/test_reference.py",
         "PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 docs/task-evidence/zipenhancer-s/verify.py",
     ]
-    report["report_sha256"] = report_digest(report)
     return report
 
 
