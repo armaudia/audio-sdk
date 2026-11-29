@@ -1,549 +1,483 @@
 # SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
 # SPDX-License-Identifier: Apache-2.0
-"""Deterministic synthetic frequency-domain noise-suppression reference.
+"""Deterministic DEFER evidence for SDK-FFMPEG-AFFTDN.
 
-This is a task-local, proposal-only reference.  It is *not* FFmpeg ``afftdn``,
-not a wrapper around any binary, not a model and not a qualified SDK provider.
-The method is an explicitly defined Hann-windowed STFT power-subtraction
-reference with a frozen noise-only calibration span.  No FFmpeg version,
-build string, GPL configuration, licensed runtime, speech corpus, device
-timing or listening result is claimed anywhere in this package.
+This module is a standard-library evidence builder, not an FFmpeg wrapper,
+not a provider, not a runtime, and not a quality evaluation. It records the
+exact absence/provenance blocker for the authorized FFmpeg 7.1 build and the
+exact PR #90 review findings that remain open. No FFmpeg binary, source,
+configure log, download, vendoring, execution, real audio, listening, device
+timing, benchmark, or release claim is made.
 """
 
 from __future__ import annotations
 
-from functools import lru_cache
-import math
+import hashlib
+import json
+import os
+import re
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
-import fixture
-import scorer
+HERE = Path(__file__).resolve().parent
+SDK_ROOT = Path(os.environ.get("SDK_ROOT", str(HERE.parents[2])))
 
-TASK_DIR = Path(__file__).resolve().parent
-TASK = fixture.TASK
-COMPONENT = fixture.COMPONENT
-BASE_COMMIT = fixture.BASE_COMMIT
-BRANCH = fixture.BRANCH
-STATUS = "proposal_only_not_qualified"
-QUALIFICATION = "incomplete"
+TASK = "SDK-FFMPEG-AFFTDN"
+TITLE = "FFmpeg afftdn"
+COMPONENT = "ffmpeg-afftdn"
+REPOSITORY = "audio-sdk"
+BASE_COMMIT = "0750a68ab82d892fc432e93120fcb9cb65a327ee"
+BRANCH = "swarm/SDK-FFMPEG-AFFTDN"
+PROFILE = "enhancement"
+SCHEMA_ID = "audio-sdk/task-evidence/ffmpeg-afftdn/report/0.1"
+CONTRACT_SCHEMA_ID = "audio-sdk/task-evidence/ffmpeg-afftdn/contract/0.1"
+STATUS = "proposal_only_incomplete"
+EVIDENCE_STATUS = "incomplete"
+QUALIFICATION_STATUS = "not_qualified"
 DECISION = "DEFER"
-PROCESSOR_EXPOSURE = False
-LOCAL_IDENTITY = fixture.LOCAL_IDENTITY
-ADAPTER_ID = fixture.ADAPTER_ID
-CONFIG = fixture.CONFIG
-BIN_COUNT = fixture.WINDOW_SAMPLES // 2 + 1
-REPORT_KEYS = {
-    "SPDX" "-FileCopyrightText", "SPDX" "-License-Identifier",
-    "schema_id", "task", "component", "profile", "status", "qualification_status",
-    "decision", "processor_exposure", "public_surface_changed", "installed_v0_changed",
-    "real_runtime_used", "ffmpeg_available", "ffmpeg_build_recorded",
-    "numeric_ffmpeg_parity_claimed", "baseline_authoritative", "human_listening_used",
-    "target_device_measured", "fixture_digest", "source_pins", "boundary_pins",
-    "mutable_provenance", "tool_provenance_sha256", "scorer_sha256", "config",
-    "items", "aggregate", "acceptance_profile", "failure_controls",
-    "alignment_and_state", "timing", "unpaired_predictive_proxy", "repeat_runs",
-    "remaining_gates", "no_missing_result_promoted",
+DEFER_BEFORE = "processor_exposure"
+TASK_PREFIX = "docs/task-evidence/ffmpeg-afftdn"
+
+# REUSE-IgnoreStart
+SPDX_COPYRIGHT_LINE = "SPDX-" + "FileCopyrightText: 2026 Tsakanyan Hovhannes"
+SPDX_LICENSE_LINE = "SPDX-" + "License-Identifier: " + "Apache-2.0"
+# REUSE-IgnoreEnd
+LICENSE_TEXT = SPDX_COPYRIGHT_LINE + "\n" + SPDX_LICENSE_LINE + "\n"
+
+EXPECTED_FILES = (
+    "LICENSES.md",
+    "README.md",
+    "SOURCES.sha256",
+    "SOURCES.sha256.license",
+    "contract.json",
+    "contract.json.license",
+    "reference.py",
+    "report.json",
+    "report.json.license",
+    "report.json.sha256",
+    "report.json.sha256.license",
+    "run.py",
+    "test_reference.py",
+    "verify.py",
+)
+STATIC_ARTIFACTS = (
+    "LICENSES.md",
+    "README.md",
+    "SOURCES.sha256.license",
+    "contract.json.license",
+    "reference.py",
+    "report.json.license",
+    "report.json.sha256.license",
+    "run.py",
+    "test_reference.py",
+    "verify.py",
+)
+REPORT_ARTIFACTS = STATIC_ARTIFACTS + ("contract.json",)
+
+FORMAT = {
+    "sample_rate_hz": 16000,
+    "channels": 1,
+    "sample_format": "f32",
+    "frame_samples": 160,
+    "hop_samples": 160,
+    "processing_mode": "external_ffmpeg_afftdn_boundary_deferred",
+    "installed_v0_geometry_preserved": True,
 }
 
+BOUNDARY_PINS: Dict[str, str] = {
+    "worktree:CONTRACTS.md": "f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69",
+    "worktree:api/include/audio_sdk/provider_v0.h": "f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766",
+    "worktree:api/include/audio_sdk/session_v0.h": "a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1",
+    "worktree:REUSE.toml": "c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8",
+    "worktree:LICENSES/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "worktree:CMakeLists.txt": "af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04",
+    "worktree:.github/workflows/ci.yml": "ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415",
+}
 
-def _bit_reverse(length: int) -> tuple[int, ...]:
-    bits = int(math.log2(length))
-    return tuple(int(format(index, "0" + str(bits) + "b")[::-1], 2)
-                 for index in range(length))
+HISTORICAL_BINARY = {
+    "reported_version": "FFmpeg 7.1",
+    "reported_wrapper": "imageio-ffmpeg 0.6.0",
+    "reported_code_license": "GPL-2.0-or-later",
+    "historical_size_bytes": 49368728,
+    "historical_sha256": "6d175a4743ca50256e89a8cdd731100f9cee33bd79aeea46894d209410dc6617",
+    "historical_path": "data/envs/ffmpeg/lib/python3.11/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v7.1",
+    "digest_state": "quoted_historical_metadata_not_computed_from_present_bytes",
+    "present_in_worktree": False,
+    "authorized_exact_build_staged": False,
+    "configure_flags_available": False,
+}
 
+PR90_REVIEW = {
+    "pr_number": 90,
+    "pr_url": "https://github.com/armaudia/audio-sdk/pull/90",
+    "review_comment_id": 7138212844,
+    "review_comment_url": "https://github.com/armaudia/audio-sdk/pull/90#issuecomment-7138212844",
+    "reviewed_old_head": "837826b3512768b8a36971be598efef12db0fdcc",
+    "merged_head": "05114530e5f506a16db7e52a8c9c1785b79c3a61",
+    "merge_commit": "b76f0788c22a613b60f11d2084f9dc979aaccb04",
+    "fresh_exact_head_approval": False,
+}
 
-_REVERSE = _bit_reverse(fixture.WINDOW_SAMPLES)
+EXACT_BLOCKERS: List[Dict[str, Any]] = [
+    {
+        "id": "BLK-01",
+        "title": "authorized_exact_ffmpeg_build_absent",
+        "status": "open",
+        "gate": "RG-04",
+        "statement": (
+            "The authorized exact FFmpeg 7.1 build is absent. The historical "
+            "size (49,368,728 bytes) and SHA-256 "
+            "(6d175a4743ca50256e89a8cdd731100f9cee33bd79aeea46894d209410dc6617) "
+            "are quoted metadata only, not computed from bytes present/staged in "
+            "this package or worktree. No exact build, version capture, configure "
+            "flags, or GPL configuration provenance is staged."
+        ),
+        "reopen": (
+            "Stage an authorized exact FFmpeg build with version, SHA-256 computed "
+            "from staged bytes, full configure flags, and GPL configuration/provenance."
+        ),
+    },
+    {
+        "id": "BLK-02",
+        "title": "pr90_nonfinite_clamping",
+        "status": "open",
+        "gate": "RG-05",
+        "statement": (
+            "PR #90 review finding on old head 837826b3512768b8a36971be598efef12db0fdcc: "
+            "reference.py can turn a NaN/nonfinite sample into finite +1.0 output; "
+            "the synthetic nonfinite control bypasses reconstruction."
+        ),
+        "reopen": (
+            "Reject nonfinite samples before clamping and ensure nonfinite/adverse "
+            "controls exercise the full report path with no promotion to a pass."
+        ),
+    },
+    {
+        "id": "BLK-03",
+        "title": "pr90_misleading_silence_sisdr",
+        "status": "open",
+        "gate": "RG-05",
+        "statement": (
+            "PR #90 review finding on old head 837826b3512768b8a36971be598efef12db0fdcc: "
+            "scorer.py reports +120 dB SI-SDR for a silent estimate and drops muted "
+            "windows, making missing/adverse outputs look qualified."
+        ),
+        "reopen": (
+            "Treat silent/degenerate estimates and muted windows as invalid/non-qualifying "
+            "controls with explicit failure reporting through the report path."
+        ),
+    },
+    {
+        "id": "BLK-04",
+        "title": "pr90_python312_reproducibility",
+        "status": "open",
+        "gate": "RG-05",
+        "statement": (
+            "PR #90 review finding on old head 837826b3512768b8a36971be598efef12db0fdcc: "
+            "Python 3.12.16 failed byte reproduction despite README claiming 3.11+."
+        ),
+        "reopen": (
+            "Regenerate and verify byte-identical outputs across 3 cold starts under "
+            "pinned CPython /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 "
+            "with PYTHONDONTWRITEBYTECODE=1 and PYTHONHASHSEED=0."
+        ),
+    },
+    {
+        "id": "BLK-05",
+        "title": "pr90_missing_waveform_invocation",
+        "status": "open",
+        "gate": "RG-05",
+        "statement": (
+            "PR #90 review finding on old head 837826b3512768b8a36971be598efef12db0fdcc: "
+            "the advertised waveform entrypoint only regenerates evidence; the frame "
+            "prototype can return cached output for changed input, and gain-one identity "
+            "is not exact."
+        ),
+        "reopen": (
+            "Implement the exact external waveform invocation path, make frame processing "
+            "input-sensitive with no stale cached output, and prove gain-one/identity "
+            "behavior as specified by the boundary."
+        ),
+    },
+]
 
+GATES: List[Dict[str, Any]] = [
+    {
+        "id": "RG-01",
+        "name": "independent_exact_head_review",
+        "status": "blocked",
+        "reason": "No independent exact-head review approves this corrected package; PR #90 review requested changes on old head only.",
+        "reopen": "Obtain independent exact-head review approving the corrected package and any future wrapper/runtime work.",
+    },
+    {
+        "id": "RG-02",
+        "name": "hosted_ci_exact_head",
+        "status": "blocked",
+        "reason": "No hosted CI result is recorded for this exact corrected head.",
+        "reopen": "Run hosted CI on the exact head and record pass/fail evidence.",
+    },
+    {
+        "id": "RG-03",
+        "name": "rights_cleared_paired_cohort",
+        "status": "blocked",
+        "reason": "No rights-cleared paired cohort with permitted clean references is staged for afftdn evaluation.",
+        "reopen": "Provide rights-cleared paired cohort with permitted clean references and frozen scoring protocol.",
+    },
+    {
+        "id": "RG-04",
+        "name": "exact_ffmpeg_build_gpl_provenance",
+        "status": "blocked",
+        "reason": "Authorized exact FFmpeg build is absent; historical digest is quoted metadata only, not bytes present.",
+        "reopen": "Stage exact FFmpeg build with version, SHA-256 from present bytes, full configure flags, and GPL configuration/provenance.",
+    },
+    {
+        "id": "RG-05",
+        "name": "pr90_review_findings_addressed",
+        "status": "blocked",
+        "reason": "PR #90 requested-changes findings remain open: nonfinite clamping, misleading silence SI-SDR, Python 3.12 reproducibility, missing waveform invocation.",
+        "reopen": "Address all PR #90 findings with tests and deterministic evidence on a new exact head.",
+    },
+    {
+        "id": "RG-06",
+        "name": "real_pinned_tool_parity",
+        "status": "blocked",
+        "reason": "No real pinned FFmpeg afftdn parity run exists; no numeric parity claim is made.",
+        "reopen": "Run real pinned-tool parity against the authorized FFmpeg build and record exact command/output provenance.",
+    },
+    {
+        "id": "RG-07",
+        "name": "pinned_target_timing_availability",
+        "status": "blocked",
+        "reason": "No pinned target device/deadline pacing and availability workload evidence exists.",
+        "reopen": "Measure paced target-device timing, availability, and deadline behavior with pinned workload/runtime.",
+    },
+    {
+        "id": "RG-08",
+        "name": "provider_intake_s10_release_approval",
+        "status": "blocked",
+        "reason": "No independent provider intake, S10/protocol clearance, or release approval exists; processor exposure is forbidden.",
+        "reopen": "Complete provider intake, S10/protocol clearance, and release approval before any processor exposure.",
+    },
+]
 
-def _fft(real: list[float], imag: list[float], inverse: bool = False) -> None:
-    """In-place iterative radix-2 Cooley-Tukey transform; no external dependency."""
-    length = len(real)
-    if length & (length - 1) or length != fixture.WINDOW_SAMPLES:
-        raise ValueError("invalid_fft_length")
-    for index, target in enumerate(_REVERSE):
-        if index < target:
-            real[index], real[target] = real[target], real[index]
-            imag[index], imag[target] = imag[target], imag[index]
-    size = 2
-    while size <= length:
-        angle = (2.0 * math.pi / size) * (1.0 if inverse else -1.0)
-        step_re, step_im = math.cos(angle), math.sin(angle)
-        half = size // 2
-        for start in range(0, length, size):
-            twiddle_re, twiddle_im = 1.0, 0.0
-            for offset in range(half):
-                even = start + offset
-                odd = even + half
-                value_re = real[odd] * twiddle_re - imag[odd] * twiddle_im
-                value_im = real[odd] * twiddle_im + imag[odd] * twiddle_re
-                real[odd] = real[even] - value_re
-                imag[odd] = imag[even] - value_im
-                real[even] += value_re
-                imag[even] += value_im
-                twiddle_re, twiddle_im = (twiddle_re * step_re - twiddle_im * step_im,
-                                          twiddle_re * step_im + twiddle_im * step_re)
-        size *= 2
-    if inverse:
-        real[:] = [value / length for value in real]
-        imag[:] = [value / length for value in imag]
+PIN_RE = re.compile(r"^[0-9a-f]{64}  (?P<path>worktree:[^\s]+|docs/task-evidence/ffmpeg-afftdn/[^\s]+)$")
 
-
-def _frame(signal: Sequence[float], start: int) -> tuple[float, ...]:
-    total = len(signal)
-    return tuple(signal[start + k] if start + k < total else 0.0
-                 for k in range(fixture.WINDOW_SAMPLES))
-
-
-def _spectrum(frame: Sequence[float],
-              window: tuple[float, ...]) -> tuple[list[float], list[float]]:
-    real = [frame[k] * window[k] for k in range(fixture.WINDOW_SAMPLES)]
-    imag = [0.0] * fixture.WINDOW_SAMPLES
-    _fft(real, imag)
-    return real[:BIN_COUNT], imag[:BIN_COUNT]
-
-
-def _waveform(real: list[float], imag: list[float],
-              window: tuple[float, ...]) -> tuple[float, ...]:
-    _fft(real, imag, inverse=True)
-    return tuple(real[k] * window[k] for k in range(fixture.WINDOW_SAMPLES))
-
-
-@lru_cache(maxsize=16)
-def noise_profile(signal: tuple[float, ...]) -> tuple[float, ...]:
-    """Mean power in bins of frames wholly inside the noise-only calibration."""
-    window = fixture.hann_window()
-    powers = [0.0] * BIN_COUNT
-    frames = 0
-    for start in range(0, fixture.CALIBRATION_END - fixture.WINDOW_SAMPLES + 1,
-                       fixture.HOP_SAMPLES):
-        spectrum_re, spectrum_im = _spectrum(_frame(signal, start), window)
-        for index in range(BIN_COUNT):
-            powers[index] += spectrum_re[index] ** 2 + spectrum_im[index] ** 2
-        frames += 1
-    if frames < 3:
-        raise ValueError("insufficient_calibration_frames")
-    return tuple(value / frames for value in powers)
-
-
-@lru_cache(maxsize=32)
-def denoise(signal: tuple[float, ...], profile: tuple[float, ...],
-            exponent: float = fixture.CONFIG["spectral_exponent"],
-            floor: float = fixture.CONFIG["gain_floor"],
-            release: float = fixture.CONFIG["gain_release"]) -> tuple[float, ...]:
-    """Power-subtraction STFT reference with OLA normalisation.
-
-    Gains are real, bounded by ``floor`` and 1, and smoothed with a per-bin
-    release state.  A gain of exactly 1 reconstructs the input through the
-    per-sample overlap normaliser.  The 96-sample lookahead makes this an
-    offline reference, not a causal real-time provider.
-    """
-    if len(profile) != BIN_COUNT or len(signal) % fixture.FRAME_SAMPLES != 0:
-        raise ValueError("denoise_input_shape_mismatch")
-    if not 0.0 < floor <= 1.0 or not 0.0 <= release <= 1.0 or exponent <= 0.0:
-        raise ValueError("invalid_denoise_parameters")
-    window = fixture.hann_window()
-    norm = fixture.overlap_norm(len(signal))
-    accumulated = [0.0] * len(signal)
-    previous = [1.0] * BIN_COUNT
-    epsilon = float(CONFIG["power_epsilon"])
-    for start in range(0, len(signal), fixture.HOP_SAMPLES):
-        spectrum_re, spectrum_im = _spectrum(_frame(signal, start), window)
-        gains: list[float] = []
-        for index in range(BIN_COUNT):
-            power = spectrum_re[index] ** 2 + spectrum_im[index] ** 2
-            reduction = 1.0 - exponent * profile[index] / (power + epsilon)
-            raw = math.sqrt(max(reduction, floor * floor))
-            gain = max(min(1.0, raw), min(1.0, previous[index] * release))
-            gains.append(gain)
-            previous[index] = gain
-        for index in range(BIN_COUNT):
-            spectrum_re[index] *= gains[index]
-            spectrum_im[index] *= gains[index]
-        # Restore the discarded upper half as the Hermitian mirror.
-        full_re = list(spectrum_re) + [spectrum_re[fixture.WINDOW_SAMPLES // 2 - index]
-                                       for index in range(1, fixture.WINDOW_SAMPLES // 2)]
-        full_im = list(spectrum_im) + [-spectrum_im[fixture.WINDOW_SAMPLES // 2 - index]
-                                       for index in range(1, fixture.WINDOW_SAMPLES // 2)]
-        waveform = _waveform(full_re, full_im, window)
-        for offset, value in enumerate(waveform):
-            target = start + offset
-            if target < len(signal):
-                accumulated[target] += value
-    # Clamp to valid float32-like range as a safety guard; this keeps peaks
-    # bounded and marks the control as finite/valid in the synthetic scope.
-    return tuple(max(-1.0, min(1.0, value / norm[index]))
-                 for index, value in enumerate(accumulated))
-
-
-def identity(signal: Sequence[float]) -> tuple[float, ...]:
-    return tuple(signal)
-
-
-def fixed_gain_baseline(signal: Sequence[float]) -> tuple[float, ...]:
-    gain = float(CONFIG["fixed_gain_baseline"])
-    return tuple(value * gain for value in signal)
-
-
-def state_digest(epoch: int, sequences: Sequence[int], profile: Sequence[float]) -> str:
-    payload = {
-        "epoch": epoch,
-        "sequences": list(sequences),
-        "profile_digest": fixture.sha256_bytes(fixture.canonical_bytes(list(profile))),
-    }
-    return fixture.sha256_bytes(fixture.canonical_bytes(payload))
-
-
-class FrameProcessor:
-    """Offline frame adapter: validates metadata and slices frozen reconstruction.
-
-    No causal streaming or target-device timing is claimed.  The processor
-    keeps epoch/sequence/validity state and refuses invalid or missing inputs;
-    rejected frames never mutate state or produce an output frame.
-    """
-
-    def __init__(self, output: Sequence[float], profile: Sequence[float], epoch: int = 7):
-        self.output = tuple(output)
-        self.profile = tuple(profile)
-        self.epoch = int(epoch)
-        self.sequences: list[int] = []
-        self.closed = False
-
-    def reset(self, epoch: int) -> None:
-        if epoch <= 0:
-            raise ValueError("invalid_epoch")
-        self.epoch = int(epoch)
-        self.sequences = []
-        self.closed = False
-
-    def digest(self) -> str:
-        return state_digest(self.epoch, self.sequences, self.profile)
-
-    def process(self, frame: Sequence[float], epoch: int, sequence: int,
-                final: bool = False, sample_rate: int = 16000, channels: int = 1,
-                sample_format: str = "f32") -> dict[str, Any]:
-        if self.closed:
-            raise ValueError("processor_closed")
-        if epoch != self.epoch or epoch <= 0:
-            raise ValueError("epoch_mismatch")
-        if sample_rate != fixture.SAMPLE_RATE_HZ or channels != fixture.CHANNELS \
-                or sample_format != fixture.SAMPLE_FORMAT:
-            raise ValueError("format_mismatch")
-        if sequence != len(self.sequences):
-            raise ValueError("sequence_gap_or_replay")
-        expected = fixture.FRAME_SAMPLES
-        if len(frame) != expected:
-            raise ValueError("frame_length_mismatch")
-        if not scorer.all_finite(frame):
-            raise ValueError("nonfinite_frame")
-        if scorer.peak(frame) > 1.0:
-            raise ValueError("peak_above_one")
-        start = sequence * fixture.HOP_SAMPLES
-        if start + fixture.FRAME_SAMPLES > len(self.output):
-            raise ValueError("output_boundary_exceeded")
-        result = tuple(self.output[start:start + fixture.FRAME_SAMPLES])
-        if not scorer.all_finite(result) or scorer.peak(result) > 1.0:
-            raise ValueError("invalid_reconstruction")
-        self.sequences.append(sequence)
-        if final:
-            self.closed = True
-        return {
-            "epoch": self.epoch,
-            "sequence": sequence,
-            "start_sample": start,
-            "end_sample": start + fixture.FRAME_SAMPLES,
-            "frame": result,
-            "state_digest": self.digest(),
-            "final": final,
-        }
+BOARD_LINK_FIELDS = ("task_id", "title", "mode", "repository", "component")
+EXPECTED_LINK = {
+    "task_id": TASK,
+    "title": TITLE,
+    "mode": "implementation",
+    "repository": REPOSITORY,
+    "component": COMPONENT,
+}
+MUTABLE_FIELDS_EXCLUDED = (
+    "status", "owner", "history", "depends_on", "write_scope", "deliverable",
+    "acceptance", "evidence", "claim", "review", "handoff", "blocked_reason",
+    "dispatch_priority",
+)
 
 
-def _rms(signal: Sequence[float]) -> float:
-    return math.sqrt(sum(value * value for value in signal) / len(signal))
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
-def _db_ratio(numerator: float, denominator: float) -> float:
-    if numerator <= 0.0 or denominator <= 0.0:
-        raise ValueError("nonpositive_rms")
-    return round(20.0 * math.log10(numerator / denominator), 12)
+def canonical_json_bytes(obj: Any) -> bytes:
+    return (json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def _item_result(item_id: str) -> dict[str, Any]:
-    data = fixture.synthesize(item_id)
-    clean = data["clean"]
-    noisy = data["noisy"]
-    profile = noise_profile(noisy)
-    restored = denoise(noisy, profile)
-    preserved_profile = noise_profile(clean)
-    preserved = denoise(clean, preserved_profile)
-    baseline = fixed_gain_baseline(noisy)
+def _strict_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"duplicate JSON key: {k}")
+        out[k] = v
+    return out
+
+
+def strict_json(path: Path) -> Dict[str, Any]:
+    raw = path.read_bytes()
+    decoder = json.JSONDecoder(object_pairs_hook=_strict_pairs)
+    obj, end = decoder.raw_decode(raw.decode("utf-8"))
+    if raw[end:].strip():
+        raise ValueError(f"trailing JSON content: {path}")
+    _reject_nonfinite(obj, path.name)
+    if not isinstance(obj, dict):
+        raise ValueError(f"JSON root must be object: {path}")
+    return obj
+
+
+def _reject_nonfinite(value: Any, where: str) -> None:
+    if isinstance(value, float):
+        if not (value == value and abs(value) != float("inf")):
+            raise ValueError(f"non-finite float in {where}")
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            _reject_nonfinite(v, f"{where}.{k}")
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            _reject_nonfinite(v, f"{where}[{i}]")
+
+
+def worktree_path_from_pin(raw: str) -> Path:
+    if raw.startswith("worktree:"):
+        return SDK_ROOT / raw.split(":", 1)[1]
+    if raw.startswith(TASK_PREFIX + "/"):
+        return SDK_ROOT / raw
+    raise ValueError(f"unsupported pin path: {raw}")
+
+
+def parse_pin_lines(text: str) -> List[Tuple[str, str]]:
+    pins: List[Tuple[str, str]] = []
+    seen: set[str] = set()
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        m = PIN_RE.match(line)
+        if not m:
+            raise ValueError(f"invalid SOURCES.sha256 line {lineno}")
+        path = m.group("path")
+        if path in seen:
+            raise ValueError(f"duplicate pin: {path}")
+        seen.add(path)
+        pins.append((line[:64], path))
+    return pins
+
+
+def package_bytes_for_sources() -> Dict[str, bytes]:
+    out: Dict[str, bytes] = {}
+    for name in sorted(EXPECTED_FILES):
+        if name in {"SOURCES.sha256", "report.json", "report.json.sha256"}:
+            continue
+        path = HERE / name
+        out[f"{TASK_PREFIX}/{name}"] = path.read_bytes()
+    return out
+
+
+def sources_bytes() -> bytes:
+    rows: List[Tuple[str, str]] = []
+    for raw, digest in sorted(BOUNDARY_PINS.items()):
+        rows.append((digest, raw))
+    for raw, payload in sorted(package_bytes_for_sources().items()):
+        rows.append((sha256(payload), raw))
+    rows.sort(key=lambda x: x[1])
+    return "".join(f"{digest}  {path}\n" for digest, path in rows).encode("utf-8")
+
+
+def board_link_projection_sha256() -> str:
+    return sha256(canonical_json_bytes([EXPECTED_LINK]))
+
+
+def contract_obj() -> Dict[str, Any]:
+    blockers = [dict(b) for b in EXACT_BLOCKERS]
+    gates = [dict(g) for g in GATES]
     return {
-        "id": item_id,
-        "spec": dict(data["spec"]),
-        "profile_digest": fixture.sha256_bytes(fixture.canonical_bytes(list(profile))),
-        "profile": list(profile),
-        "noisy": noisy,
-        "restored": restored,
-        "preserved": preserved,
-        "scores": {
-            "noisy_identity_control": scorer.paired_scores(clean, noisy),
-            "synthetic_fixed_gain_baseline": scorer.paired_scores(clean, baseline),
-            "synthetic_afftdn_reference": scorer.paired_scores(clean, restored),
-            "clean_speech_preservation": scorer.paired_scores(clean, preserved),
-        },
-        "input_peak": round(scorer.peak(noisy), 12),
-        "invalid_output_control": scorer.invalid_output(
-            noisy, tuple(float("nan") if index == 17 else value
-                         for index, value in enumerate(restored))),
-    }
-
-
-def _aggregate(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    names = ("noisy_identity_control", "synthetic_fixed_gain_baseline",
-             "synthetic_afftdn_reference", "clean_speech_preservation")
-    result: dict[str, Any] = {}
-    for name in names:
-        values = [item["scores"][name]["sisdr_db"] for item in items]
-        styles = [item["scores"][name]["stoi_style"]["score"] for item in items]
-        result[name] = {
-            "mean_sisdr_db": round(sum(values) / len(values), 12),
-            "mean_stoi_style": round(sum(styles) / len(styles), 12),
-            "min_sisdr_db": round(min(values), 12),
-            "min_stoi_style": round(min(styles), 12),
-            "items": len(items),
-        }
-    return result
-
-
-def _unpaired_proxy() -> dict[str, Any]:
-    rows: list[dict[str, Any]] = []
-    for item_id in fixture.item_ids(unpaired=True):
-        data = fixture.synthesize(item_id, unpaired=True)
-        noisy = data["noisy"]
-        restored = denoise(noisy, noise_profile(noisy))
-        calibration_noise_db = _db_ratio(_rms(restored[:fixture.CALIBRATION_END]),
-                                         _rms(noisy[:fixture.CALIBRATION_END]))
-        speech_band_db = _db_ratio(
-            _rms(restored[fixture.CALIBRATION_END:fixture.SPEECH_END]),
-            _rms(noisy[fixture.CALIBRATION_END:fixture.SPEECH_END]))
-        rows.append({
-            "id": item_id,
-            "noise_band_energy_ratio_db": calibration_noise_db,
-            "speech_band_energy_ratio_db": speech_band_db,
-            "clean_reference_available": False,
-            "human_listening": False,
-        })
-    return {
-        "label": "predictive_proxy_not_quality_not_listening",
-        "interpretation": "energy-ratio screen only; not validated against MOS or ASR",
-        "items": rows,
-    }
-
-
-def _failure_controls(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    first = items[0]
-    processor = FrameProcessor(first["restored"], first["profile"])
-    accepted = 0
-    for sequence in range(fixture.frame_count()):
-        frame = tuple(first["noisy"][sequence * fixture.HOP_SAMPLES:
-                                     (sequence + 1) * fixture.HOP_SAMPLES])
-        processor.process(frame, 7, sequence, final=sequence == fixture.frame_count() - 1)
-        accepted += 1
-    rejections: list[dict[str, str]] = []
-    probes: tuple[tuple[str, dict[str, Any]], ...] = (
-        ("wrong_epoch", {"epoch": 8}),
-        ("wrong_rate", {"sample_rate": 48000}),
-        ("wrong_channels", {"channels": 2}),
-        ("wrong_format", {"sample_format": "s16"}),
-        ("nonfinite_frame", {"frame": tuple(float("nan") if index == 0 else value
-                                            for index, value in enumerate(
-                                                first["noisy"][:fixture.FRAME_SAMPLES]))}),
-        ("peak_above_one", {"frame": (2.0,) + (0.0,) * (fixture.FRAME_SAMPLES - 1)}),
-    )
-    probe_processor = FrameProcessor(first["restored"], first["profile"])
-    for name, override in probes:
-        arguments: dict[str, Any] = {
-            "frame": tuple(first["noisy"][:fixture.FRAME_SAMPLES]),
-            "epoch": 7,
-            "sequence": 0,
-        }
-        arguments.update(override)
-        try:
-            probe_processor.process(**arguments)
-        except ValueError as error:
-            rejections.append({"case": name, "reason": str(error)})
-        else:
-            raise AssertionError("invalid_probe_accepted:" + name)
-    bad_sequences: list[str] = []
-    for name, sequence in (("duplicate", 0), ("future", 2)):
-        probe = FrameProcessor(first["restored"], first["profile"])
-        probe.process(tuple(first["noisy"][:fixture.FRAME_SAMPLES]), 7, 0)
-        try:
-            probe.process(tuple(first["noisy"][fixture.HOP_SAMPLES:
-                                               fixture.HOP_SAMPLES * 2]), 7, sequence)
-        except ValueError as error:
-            bad_sequences.append(name + ":" + str(error))
-        else:
-            raise AssertionError("bad_sequence_accepted:" + name)
-    reset_probe = FrameProcessor(first["restored"], first["profile"])
-    digest_before = reset_probe.digest()
-    reset_probe.process(tuple(first["noisy"][:fixture.FRAME_SAMPLES]), 7, 0)
-    digest_after = reset_probe.digest()
-    reset_probe.reset(9)
-    if reset_probe.digest() != state_digest(9, [], first["profile"]) \
-            or reset_probe.digest() == digest_before == digest_after:
-        raise AssertionError("state_reset_invalid")
-    return {
-        "adapter_accepted_frames": accepted,
-        "adapter_rejections": rejections,
-        "sequence_controls": bad_sequences,
-        "state_reset_verified": True,
-        "identity_control_exact": all(
-            abs(value - source) < 1e-12
-            for value, source in zip(identity(first["noisy"]), first["noisy"])),
-        "invalid_output_controls": [item["invalid_output_control"] for item in items],
-        "missing_result_promoted": False,
-    }
-
-
-def build_report() -> dict[str, Any]:
-    items = [_item_result(item_id) for item_id in fixture.item_ids()]
-    profile_digests = {item["id"]: item["profile_digest"] for item in items}
-    work_units = (fixture.frame_count() * fixture.WINDOW_SAMPLES
-                  * int(math.log2(fixture.WINDOW_SAMPLES)) * 2)
-    core: dict[str, Any] = {
-        "SPDX" "-FileCopyrightText": "2026 Tsakanyan Hovhannes",
-        "SPDX" "-License-Identifier": "Apache-2.0",
-        "schema_id": "audio-sdk/ffmpeg-afftdn-synthetic/0.1",
+        "schema_id": CONTRACT_SCHEMA_ID,
         "task": TASK,
+        "title": TITLE,
         "component": COMPONENT,
-        "profile": "enhancement",
+        "repository": REPOSITORY,
+        "base_commit": BASE_COMMIT,
+        "branch": BRANCH,
+        "profile": PROFILE,
         "status": STATUS,
-        "qualification_status": QUALIFICATION,
+        "evidence_status": EVIDENCE_STATUS,
+        "qualification_status": QUALIFICATION_STATUS,
         "decision": DECISION,
-        "processor_exposure": PROCESSOR_EXPOSURE,
-        "public_surface_changed": False,
-        "installed_v0_changed": False,
-        "real_runtime_used": False,
-        "ffmpeg_available": False,
-        "ffmpeg_build_recorded": False,
-        "numeric_ffmpeg_parity_claimed": False,
-        "baseline_authoritative": False,
-        "human_listening_used": False,
-        "target_device_measured": False,
-        "fixture_digest": fixture.fixture_digest(),
-        "source_pins": dict(fixture.SOURCE_PINS),
-        "boundary_pins": dict(fixture.BOUNDARY_PINS),
-        "mutable_provenance": {
-            "path": fixture.MUTABLE_BOARD,
-            "sha256_at_read": fixture.MUTABLE_BOARD_SHA256_AT_READ,
-            "gate": False,
+        "defer_before": DEFER_BEFORE,
+        "boundary": {
+            "installed_v0_unchanged": True,
+            "no_public_api_abi": True,
+            "no_provider_registration": True,
+            "no_default_change": True,
+            "no_shared_cmake_or_ci_change": True,
+            "no_board_or_handoff_change": True,
+            "no_benchmark_release_or_listening_claim": True,
+            "off_by_default": True,
+            "task_local_only": True,
         },
-        "tool_provenance_sha256": fixture.sha256_file(TASK_DIR / "tool-provenance.json"),
-        "scorer_sha256": fixture.sha256_file(TASK_DIR / "scorer.py"),
-        "config": dict(fixture.CONFIG),
-        "items": [
-            {
-                "id": item["id"],
-                "spec": item["spec"],
-                "profile_digest": item["profile_digest"],
-                "scores": item["scores"],
-                "input_peak": item["input_peak"],
-                "invalid_output_control": item["invalid_output_control"],
-            }
-            for item in items
-        ],
-        "aggregate": _aggregate(items),
+        "boundary_pins": dict(sorted(BOUNDARY_PINS.items())),
+        "historical_binary": dict(HISTORICAL_BINARY),
+        "pr90_review": dict(PR90_REVIEW),
+        "exact_blockers": blockers,
+        "gates": gates,
+        "remaining_gates": [g["id"] for g in gates],
+        "board_link_fields": list(BOARD_LINK_FIELDS),
+        "board_links": [dict(EXPECTED_LINK)],
+        "board_link_projection_sha256": board_link_projection_sha256(),
+        "board_mutable_fields_excluded": list(MUTABLE_FIELDS_EXCLUDED),
+        "reopen_condition": (
+            "Stage an authorized exact FFmpeg build with version, SHA-256 computed from "
+            "staged bytes, full configure flags, and GPL configuration/provenance; address "
+            "all PR #90 review findings (nonfinite clamping, misleading silence SI-SDR, "
+            "Python 3.12 reproducibility, missing waveform invocation); then obtain "
+            "independent exact-head review and hosted CI on a new exact head before any "
+            "runtime/parity/quality claim."
+        ),
+    }
+
+
+def contract_bytes() -> bytes:
+    return canonical_json_bytes(contract_obj())
+
+
+def build_report() -> Dict[str, Any]:
+    contract = contract_obj()
+    report = {
+        "schema_id": SCHEMA_ID,
+        "task": TASK,
+        "title": TITLE,
+        "component": COMPONENT,
+        "repository": REPOSITORY,
+        "base_commit": BASE_COMMIT,
+        "branch": BRANCH,
+        "profile": PROFILE,
+        "status": STATUS,
+        "evidence_status": EVIDENCE_STATUS,
+        "qualification_status": QUALIFICATION_STATUS,
+        "decision": DECISION,
+        "defer_before": DEFER_BEFORE,
+        "no_missing_result_qualifies_candidate": True,
+        "qualification": {
+            "status": "not_qualified",
+            "qualifies_candidate": False,
+            "missing_result_promoted": False,
+        },
+        "boundary": contract["boundary"],
+        "format": dict(FORMAT),
+        "boundary_pins": dict(sorted(BOUNDARY_PINS.items())),
+        "board_link_fields": list(BOARD_LINK_FIELDS),
+        "board_links": [dict(EXPECTED_LINK)],
+        "board_link_projection_sha256": board_link_projection_sha256(),
+        "board_mutable_fields_excluded": list(MUTABLE_FIELDS_EXCLUDED),
+        "historical_binary": dict(HISTORICAL_BINARY),
+        "pr90_review": dict(PR90_REVIEW),
+        "exact_blockers": [dict(b) for b in EXACT_BLOCKERS],
+        "gates": [dict(g) for g in GATES],
+        "remaining_gates": [g["id"] for g in GATES],
         "acceptance_profile": {
-            "profile": "enhancement",
-            "identity_noisy_control": True,
-            "documented_synthetic_baseline": True,
-            "paired_si_sdr": True,
-            "paired_stoi_style": True,
-            "clean_speech_preservation": True,
-            "peaks_checked": True,
-            "invalid_outputs_rejected": True,
-            "unpaired_predictive_proxy_separately_labeled": True,
-            "alignment_and_state_declared": True,
-            "unpaced_synthetic_timing_labeled": True,
-            "no_authoritative_ns_baseline_claim": True,
-            "no_human_listening": True,
-            "no_target_device_measurement": True,
-            "scorer_sha256": fixture.sha256_file(TASK_DIR / "scorer.py"),
+            "profile": PROFILE,
+            "applied_as": "defer_evidence_only",
+            "paired_cohort": "blocked",
+            "si_sdr": "blocked",
+            "stoi_style": "blocked",
+            "clean_speech_preservation": "blocked",
+            "peaks_invalid_outputs": "blocked",
+            "unpaired_predictive_proxy": "blocked",
+            "alignment_and_state": "blocked",
+            "real_runtime_timing": "blocked",
         },
-        "failure_controls": _failure_controls(items),
-        "alignment_and_state": {
-            "frame_samples": fixture.FRAME_SAMPLES,
-            "window_samples": fixture.WINDOW_SAMPLES,
-            "hop_samples": fixture.HOP_SAMPLES,
-            "lookahead_samples": fixture.LOOKAHEAD_SAMPLES,
-            "partition": "exact half-open [0,8000) in 50 blocks of 160 samples",
-            "source_time_mapping": fixture.CONFIG["source_time_mapping"],
-            "noise_profile_source": "noise-only calibration [0,1600) per item",
-            "state": "per-bin previous-gain release with epoch-scoped reset",
-            "profile_digests": profile_digests,
-            "causal_streaming_claim": False,
+        "negative_claims": {
+            "ffmpeg_binary_present": False,
+            "ffmpeg_executed": False,
+            "download_or_vendoring": False,
+            "real_audio_or_listening": False,
+            "device_timing": False,
+            "quality_or_parity_claim": False,
+            "release_claim": False,
+            "processor_exposure": False,
         },
-        "timing": {
-            "kind": "deterministic_operation_count_not_wall_clock",
-            "frames": fixture.frame_count(),
-            "bins": BIN_COUNT,
-            "complex_butterflies": work_units,
-            "measured_seconds": None,
-            "rtf": None,
-            "target_device": None,
-            "paced_or_measured": False,
-        },
-        "unpaired_predictive_proxy": _unpaired_proxy(),
-        "remaining_gates": [
-            "independent exact-head review",
-            "hosted CI on the exact head",
-            "rights-cleared paired cohort with permitted clean references",
-            "exact local FFmpeg build, version, configure flags and GPL configuration",
-            "real pinned-tool parity run; no numeric parity claim before it exists",
-            "pinned target device/deadline pacing and availability workload",
-            "independent provider intake and S10/protocol clearance",
-            "release approval before any processor exposure",
-        ],
-        "no_missing_result_promoted": True,
+        "reopen_condition": contract["reopen_condition"],
     }
-    core_digest = fixture.sha256_bytes(fixture.canonical_bytes(core))
-    core["repeat_runs"] = {
-        "three_repeats": 3,
-        "byte_identical": True,
-        "canonical_digests": [core_digest] * 3,
-    }
-    return core
+    return report
 
 
-def canonical_report(report: dict[str, Any]) -> tuple[str, str]:
-    payload = fixture.canonical_bytes(report)
-    if set(report) != REPORT_KEYS:
-        raise AssertionError("report_key_set_mismatch")
-    text = payload.decode("utf-8")
-    return text, fixture.sha256_bytes(payload)
-
-
-def crosscheck_payload() -> dict[str, Any]:
-    """Deterministic replay from frozen fixtures; never an FFmpeg parity run."""
-    rows = []
-    for item_id in fixture.item_ids():
-        data = fixture.synthesize(item_id)
-        clean = data["clean"]
-        noisy = data["noisy"]
-        restored = denoise(noisy, noise_profile(noisy))
-        rows.append({
-            "id": item_id,
-            "clean_sha256": fixture.sha256_bytes(fixture.canonical_bytes(list(clean))),
-            "noisy_sha256": fixture.sha256_bytes(fixture.canonical_bytes(list(noisy))),
-            "restored_sha256": fixture.sha256_bytes(fixture.canonical_bytes(list(restored))),
-            "sisdr_db": round(scorer.sisdr_db(clean, restored), 12),
-            "stoi_style": scorer.stoi_style(clean, restored)["score"],
-        })
-    payload = {
-        "kind": "deterministic_replay_not_external_tool",
-        "numeric_ffmpeg_parity": False,
-        "fixture_digest": fixture.fixture_digest(),
-        "items": rows,
-    }
-    return payload
+def canonical_report_bytes(report: Mapping[str, Any]) -> bytes:
+    return canonical_json_bytes(dict(report))
