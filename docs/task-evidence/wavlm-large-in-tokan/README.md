@@ -4,10 +4,26 @@
 # SDK-WAVLM-LARGE-IN-TOKAN — WavLM-Large in TokAN (research-control, DEFER)
 
 Task-local, proposal-only, `incomplete`, `not_qualified` evidence for
-**WavLM-Large in TokAN** (`component_id=wavlm-large-in-tokan`, Voice profile,
-`research-control`). Base commit: `b50134a300d1daf9cafdded23aa2e511d1cefda9`;
+**WavLM-Large in TokAN** (`component_id=wavlm-large-in-tokan`, `voice` profile,
+`research-control`). Base commit: `b76f0788c22a613b60f11d2084f9dc979aaccb04`;
 branch: `swarm/SDK-WAVLM-LARGE-IN-TOKAN`. Decision: **DEFER**. No missing,
 blocked, invalid, or synthetic result qualifies.
+
+## Environment-independent canonical evidence
+
+Canonical `report.json`, `report.json.sha256`, `SOURCES.sha256`, and
+`contract.json` are environment-independent: they are derived only from
+constants in `reference.py` and immutable files inside this exact SDK checkout.
+There is **no workspace probe**, no home
+or cache resolution, no network access, no mutable board read, and no external
+absolute path in canonical bytes. The referenced research README is outside the
+SDK worktree, so no revision, digest, metric, or rights value from it is
+restated, and no digests stated here are source digests. `SOURCES.sha256` pins
+only SDK checkout files. The pinned CPython is
+`/Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12` with
+`PYTHONDONTWRITEBYTECODE=1` and `PYTHONHASHSEED=0`; three byte-identical
+cold-start regenerations from a clean detached checkout are recorded in the
+task handoff.
 
 ## Exact scope
 
@@ -19,15 +35,22 @@ registry, shared build, or CI. No model/source/checkpoint/runtime/audio is
 downloaded, vendored, loaded, imported, or executed. No listening, device
 timing, benchmark, or release claim is made.
 
-## Pinned source context (context only; not qualifying)
+## Declared source context (no digests, no filesystem probe)
 
-TokAN source is pinned at `cbfc09a2716003463a0501ceae04ee62809c3822`
-(`https://github.com/P1ping/TokAN.git`). The pinned extractor uses
-`microsoft/wavlm-large`, layer 22, 16 kHz. The historical accent-conversion
-README reports CPU full-pipeline smoke runs (RTF 17.38–20.56, no MPS) with
-compatibility pins; these are source-reported context only and are **not**
-WavLM-Large encoder isolation, Voice-profile quality, device timing, or SDK
-qualification evidence.
+These paths are declared context only. No bytes are read or hashed for them,
+and no value from them is treated as evidence.
+
+<!-- source-paths: start -->
+| Referenced path (no digest stated) |
+| --- |
+| `research/accent-conversion-20261101/README.md` |
+| `research/accent-conversion-20261101/repos/TokAN/README.md` |
+| `research/accent-conversion-20261101/repos/TokAN/infer_wav.py` |
+| `research/accent-conversion-20261101/repos/TokAN/configs/tokan.model-only.yaml` |
+| `research/accent-conversion-20261101/repos/TokAN/requirements.txt` |
+| `research/accent-conversion-20261101/repos/TokAN/tokan/model/ssl_wrapper/wavlm_extractor.py` |
+| `research/accent-conversion-20261101/repos/TokAN/tokan/model/ssl_quant/vq_joint.py` |
+<!-- source-paths: end -->
 
 ## Exact blockers / release gates
 
@@ -42,6 +65,20 @@ qualification evidence.
 | RG-07 Target-device timing and availability | blocked | no | Collect paced on-target timing/resources with explicit clock domain and deadline budget. |
 | RG-08 Opt-in SDK intake and release | blocked | no | Pass separate opt-in intake with exact-head independent review; keep default OFF. |
 
+Exact upstream blocker: exact TokAN license/NOTICE and WavLM-Large
+checkpoint/config/preprocessor bytes are not staged; no pinned offline encoder
+runtime, rights-cleared Voice cohort, isolated encoder latency/feature-parity
+result, Voice-profile control result, target-device timing result, or opt-in
+SDK intake exists. No source-reported full-pipeline result qualifies this task.
+
+Exact reopen condition: reopen only after immutable TokAN license/NOTICE and
+WavLM-Large checkpoint/config/preprocessor artifacts with reviewed terms are
+staged, an offline encoder-only latency/feature-parity reproduction and a
+rights-cleared Voice-profile/target-timing record exist, opt-in SDK intake
+passes exact-head independent review, and the canonical package regenerates
+byte-identically from a clean detached checkout with no environment-local paths
+or mutable external state in hashes.
+
 ## Voice profile (blocked)
 
 Required items are frozen input/reference cohort; content/semantic preservation;
@@ -53,21 +90,7 @@ encoder latency/feature parity. All are blocked/not satisfied.
 
 Only stable row fields (`id`, `title`, `repository`, `mode`, `depends_on`,
 `component`) are hashed/gated. Mutable TASKS.json fields are excluded and the
-full mutable board file is never pinned.
-
-## Source pins (SHA-256)
-
-<!-- digest-table: source -->
-| Key | SHA-256 |
-| --- | --- |
-| `source:research/accent-conversion-20261101/README.md` | `c266b6486939b6af0a244358f8273325a23d9ec0733b9ed16686f8e6d25a3a9c` |
-| `source:research/accent-conversion-20261101/repos/TokAN/README.md` | `e1686415f5cb77ed570f0284322fa67883663d52bed081c0f1287fff42fb2700` |
-| `source:research/accent-conversion-20261101/repos/TokAN/configs/tokan.model-only.yaml` | `63280ebc0d0ad68730e780a11cca927e0890e2164ba966424caf9a4580fc8f45` |
-| `source:research/accent-conversion-20261101/repos/TokAN/infer_wav.py` | `85ccde2fca4e2d8dc34c686c5a9c4ee2a80fa666e1e8d5c7a9b50c6b4fd82bd5` |
-| `source:research/accent-conversion-20261101/repos/TokAN/requirements.txt` | `31baee3dc62a6a5b68130b158a9ff3ec0702203cce9f753dc3febd822cf95c7f` |
-| `source:research/accent-conversion-20261101/repos/TokAN/tokan/model/ssl_quant/vq_joint.py` | `504097caf3fdad4911fa5e6643af853072959935bd3430335d21becc789d6a13` |
-| `source:research/accent-conversion-20261101/repos/TokAN/tokan/model/ssl_wrapper/wavlm_extractor.py` | `e11d07fb6269834443ee33ecdc21dba0357d1e748ffe99f2a6f7033027cb34e4` |
-<!-- digest-table: end -->
+full mutable board file is never pinned or read.
 
 ## Boundary pins (SHA-256)
 
@@ -86,31 +109,35 @@ full mutable board file is never pinned.
 
 ## Scope gate
 
-`verify.py` resolves the newest merge-base of `HEAD` with `origin/main`, falling
-back to `main` only when `origin/main` is unavailable. If no base exists it
-emits `scope_base_unavailable`. Any tracked branch difference outside
-`docs/task-evidence/wavlm-large-in-tokan/` emits `base_out_of_scope_change` and
-fails closed. Three regression tests cover newest-base selection, `main`
-fallback, and out-of-scope/missing-base rejection.
+`verify.py` resolves the **pinned base** `b76f0788c22a613b60f11d2084f9dc979aaccb04`
+from the checkout itself; no mutable `origin/main`, `main`, board file, or host
+path is consulted. If the pinned base is missing or is not an ancestor of
+`HEAD`, verification emits `scope_base_unavailable`. Any committed difference
+from that base outside `docs/task-evidence/wavlm-large-in-tokan/` emits
+`base_out_of_scope_change` and fails closed. Regression tests cover pinned-base
+selection, out-of-scope changes, missing bases, and non-ancestor bases.
 
 ## Reproduce
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 -m unittest -v docs/task-evidence/wavlm-large-in-tokan/test_reference.py
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 docs/task-evidence/wavlm-large-in-tokan/run.py --all
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 docs/task-evidence/wavlm-large-in-tokan/run.py --check
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 docs/task-evidence/wavlm-large-in-tokan/verify.py
+cd docs/task-evidence/wavlm-large-in-tokan
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 -m unittest -v test_reference.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 run.py --all
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 run.py --check
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 verify.py
+cd ../../..
 python3 -m reuse lint
 git diff --check
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 /Users/htsakanyan/.pyenv/versions/3.12.16/bin/python3.12 scripts/ci.py
 ```
 
 Canonical JSON: sorted keys, compact separators, `allow_nan=False`, one trailing
-LF. `report.json.sha256` is `sha256  report.json`. `SOURCES.sha256` pins source,
-boundary, and local artifact bytes.
+LF. `report.json.sha256` is `sha256  report.json`. `SOURCES.sha256` pins only
+SDK-worktree bytes; no source, workspace, cache, home, network, or mutable board
+bytes are pinned.
 
 ## Licensing / non-claims
 
 No upstream TokAN/WavLM weights, audio, or runtime bytes are redistributed.
-TokAN upstream has no visible license file in the pinned checkout; rights remain
-unreviewed and blocked. This package is Apache-2.0 via SPDX headers/sidecars.
+TokAN rights remain unreviewed and blocked. This package is Apache-2.0 via SPDX
+headers/sidecars.
