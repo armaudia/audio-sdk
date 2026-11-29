@@ -1,6 +1,6 @@
 # SHA-256 pins for SDK-WHISPER-TINY-EN-INT8-VIA-SHERPA-ONNX evidence.
-# source: paths relative to AUDIO_ROOT; worktree: relative to SDK worktree; pkg: task-local.
-# SOURCES.sha256 excludes itself.
+# source: frozen digests from bytes present at pinned base; worktree: relative to SDK checkout; pkg: task-local.
+# SOURCES.sha256 excludes itself; mutable shared board is never hashed.
 46d09945deb235cdd948eb48f827aa15fc24ddc8c902668810f7718fc00f889c  source:audio-benchmark-platform/plan/INVENTORY.json
 3f2631333e4436a6441236a2b21f4d5b45fb3bb3619f600767e22eb957f77910  source:audio-benchmark-platform/plan/swarm/VERIFICATION.md
 a7bde2c76ba2deaf0920b14d75b5d1bf72861ed3b1d6d735bfe0bbe83256635f  source:cpp-library/pipeline-validation/playback-speed/README.md
@@ -12,15 +12,15 @@ c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  worktree:REUSE
 f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  worktree:api/include/audio_sdk/provider_v0.h
 a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  worktree:api/include/audio_sdk/session_v0.h
 3a74db33040a5957e1236af8b60b5a652ac3cacb87455a1768586a33d36f98bd  pkg:LICENSES.md
-1f59dd6d845ec506df474c83595d48ffa9bde994c80d45662737771a66c3ed4e  pkg:README.md
+8dc9446147d8982e7326871aac857507b3724cde56fb2bb913ac3d8922809033  pkg:README.md
 0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  pkg:SOURCES.sha256.license
-ebcaf0932203ac8d3d8e3e7b2da1d6f28908e7a05e2c655e8edd5d9a188d653a  pkg:contract.json
+c78466799119931cc19450cdc00e4650dccc6d0be3d80543fd07beea4def6b49  pkg:contract.json
 0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  pkg:contract.json.license
-d5d3422d923719ddbdd0c79be92f4da88efe3a46049b6e7af791fa90181b123d  pkg:reference.py
-550959367ae901b2dc6d10540bda3d2d8258d70a036e523965643ab3a31a8ce6  pkg:report.json
+9df8a433482b5aa465d5d938846f41b7c0861a95e94f1c1c09f9bc226f91b8c2  pkg:reference.py
+2e4f0f708e2ab3e523e091b336420b681911c27c9781ae0bd7ff898158217f58  pkg:report.json
 0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  pkg:report.json.license
-aa730fad21991ea6b297855d2c43d58b0ab2afd7437d85d9fd63cc145e0f6863  pkg:report.json.sha256
+a720c6215fa5b68e444cc6a9e6c613053fede2c13836d14b17d66f72ac59c565  pkg:report.json.sha256
 0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  pkg:report.json.sha256.license
-41686657843115493005dd52bdfb8bd272c50aad14ab29681c33653bffa4d8b2  pkg:run.py
-647676090b90af48c20942f36604b5e23d0fe96c660177dee666671a0a1c3b68  pkg:test_reference.py
-2de1a32764e201c94c4dc869a361c8dae4cfa1893aa57a78d8d6fd6743e554c6  pkg:verify.py
+5dd92bcf7cf07505ab92deddae1053db2e663128c8616145510dad9bb1afbbfd  pkg:run.py
+c72c78e3e60240de97db95097dea94a71bae089282e89276f7f647c13ff02e7e  pkg:test_reference.py
+505c1808464fa8b636b1462807c7aa42e99f8042582dbb87df18d902ae6b1ede  pkg:verify.py

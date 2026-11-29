@@ -10,6 +10,8 @@ Decision: **DEFER**
 Status: **incomplete**
 Qualification: **not_qualified**
 Proposal only: **true**
+Base commit: `b76f0788c22a613b60f11d2084f9dc979aaccb04`
+Branch: `swarm/SDK-WHISPER-TINY-EN-INT8-VIA-SHERPA-ONNX`
 
 ## Scope
 
@@ -35,7 +37,10 @@ reported bundle. No qualifying result is produced.
 - Local scratch model files under
   `cpp-library/pipeline-validation/playback-speed/models/sherpa-onnx-whisper-tiny.en/`
   are probed by hash/size for provenance only. They are **not vendored**, **not
-  admitted**, and **not** evidence of rights/runtime qualification.
+  admitted**, and **not** evidence of rights/runtime qualification. The optional
+  probe `reference.provenance_model_probe()` is excluded from canonical bytes.
+- Frozen source digests were computed from bytes present at the pinned base and
+  are embedded as constants. The mutable shared `TASKS.json` is never hashed.
 
 ## Exact blockers (all open)
 
@@ -69,27 +74,60 @@ digest, unreviewed license, unreviewed rights, missing invalid control, and bad
 digest shape are rejected fail-closed. A synthetic WER arithmetic control is
 included and explicitly `qualifies=false`.
 
+## Canonical regeneration and board independence
+
+`contract.json` and `report.json` are serialized with sorted keys and no volatile
+inputs. `board_mutable_status_excluded=true` in the report summary: the package
+records only a frozen **stable linked-row identity** (`board_identity`), never
+`mutable_status_observed` or a hash of the full mutable `TASKS.json`. Live git
+head/branch, merge-base, working-tree status and external scratch-file
+observations are verifier-only probes and never enter generated artifacts. This
+corrects the prior exact-head blocker where a board status transition made the
+committed report non-reproducible.
+
+An optional verifier probe can check the external board without reading mutable
+fields:
+
+```sh
+EVIDENCE_BOARD_PATH=/absolute/path/to/plan/swarm/TASKS.json python3 verify.py
+```
+
 ## Scope enforcement
 
 The strict verifier enforces newest-merge-base branch-diff scope against
 `origin/main`, falling back to `main`. If no base is available it fails closed
 with `scope_base_unavailable`. Any out-of-scope branch diff path fails with
-`base_out_of_scope_change`. Working-tree out-of-scope paths also fail.
+`base_out_of_scope_change`. Working-tree out-of-scope paths also fail. These
+checks are gating only and do not alter canonical report bytes.
 
 ## Reproduce
 
-From this package directory:
+From this package directory, using pinned CPython:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 run.py
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 test_reference.py
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 verify.py
+PYENV_VERSION=3.12.16 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 run.py --all
+PYENV_VERSION=3.12.16 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 test_reference.py
+PYENV_VERSION=3.12.16 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 verify.py
 ```
 
-From SDK worktree root (after installing required tools as project expects):
+`run.py --all` (also the no-argument default) regenerates every canonical
+artifact three times and fails unless all three passes are byte-identical.
+`verify.py` performs three additional isolated cold starts with `SOURCE_ROOT`
+pointed at an empty directory, proving regeneration is independent of the
+mutable workspace. From a clean detached checkout of the PR head:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 -m scripts.ci --skip-build --skip-test
+git clone --no-hardlinks /path/to/audio-sdk /tmp/sdk-clean
+cd /tmp/sdk-clean
+git checkout --detach <exact-head-sha>
+PYENV_VERSION=3.12.16 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 \
+  python3 docs/task-evidence/whisper-tiny-en-int8-via-sherpa-onnx/verify.py
+```
+
+From the SDK worktree root (installed-package check):
+
+```sh
+PYENV_VERSION=3.12.16 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 scripts/ci.py --output /tmp/audio-sdk-ci
 python3 -m reuse lint
 git diff --check
 ```
@@ -100,4 +138,4 @@ git diff --check
 - No model weights/runtime vendored or downloaded.
 - No real audio, listening, device timing, benchmark, or release claim.
 - No provider/adapter registered or enabled by default.
-- No ABI/CONTRACTS/registry/shared build/CI/default change.
+- No ABI/CONTRACTS/registry/default/shared build/CI/board/handoff change.
