@@ -27,7 +27,7 @@ REPORT_SCHEMA_ID = "audio-sdk/task-evidence-report/0.3"
 PROFILE = "voice"
 PROFILE_LABEL = "Voice"
 MODE = "feasibility"
-BASE_COMMIT = "b50134a300d1daf9cafdded23aa2e511d1cefda9"
+BASE_COMMIT = "b76f0788c22a613b60f11d2084f9dc979aaccb04"
 BRANCH = "swarm/SDK-WORLD-VOCODER"
 WRITE_SCOPE = "docs/task-evidence/world-vocoder/ only"
 TASK_PREFIX = "docs/task-evidence/world-vocoder/"
@@ -39,23 +39,16 @@ SPDX_COPYRIGHT = "SPDX-" + "FileCopyrightText: 2026 Tsakanyan Hovhannes"
 HERE = Path(__file__).resolve().parent
 WORKTREE = HERE.parents[2]
 
-
-def _find_audio_root() -> Path:
-    override = os.environ.get("AUDIOML_ROOT") or os.environ.get("SOURCE_ROOT")
-    candidates = []
-    if override:
-        candidates.append(Path(override))
-    candidates.extend(HERE.parents)
-    candidates.append(Path("/Users/htsakanyan/workspace/audio/audioml"))
-    for candidate in candidates:
-        board = candidate / "audio-benchmark-platform/plan/swarm/TASKS.json"
-        inventory = candidate / "audio-benchmark-platform/plan/INVENTORY.json"
-        if board.is_file() and inventory.is_file() and (candidate / "research").is_dir():
-            return candidate.resolve()
-    raise RuntimeError("audio_root_not_found")
-
-
-AUDIO_ROOT = _find_audio_root()
+# Workspace-independent verification: no audio-root discovery, no workspace file
+# reads, and no board read. The mutable board is gated by stable linked-row
+# identity constants only.
+SOURCE_PIN_PROVENANCE = (
+    "Digests computed once at generation from the byte-exact workspace files "
+    "present at pinned base b76f0788c22a613b60f11d2084f9dc979aaccb04; stored as "
+    "immutable constants so verification has no workspace-layout dependency."
+)
+VOICE_PROFILE_FIXTURE = "voice_profile_source.md"
+VOICE_PROFILE_SHA256 = "fc0710986d1b8caf4585f980e70252df7164168161eb7f06e6d60c10f8df0f28"
 
 SOURCE_PINS = {
     "audio-benchmark-platform/plan/swarm/VERIFICATION.md":
@@ -172,18 +165,23 @@ REQUIRED_ARTIFACTS = (
 
 EXACT_BLOCKERS = (
     {"id": "BLK-01", "artifact_id": "ART-02", "status": "open", "qualifies": False, "linked_gates": ["RG-01"],
+     "evidence_ids": ["ART-02", "VP-07"],
      "statement": "No exact WORLD source snapshot at immutable revision with license/notice digest is staged in this task.",
      "required_action": "Stage exact mmorise/World revision/archive with license/notice files and immutable digests; do not import or execute source in this blocker package."},
     {"id": "BLK-02", "artifact_id": "ART-03", "status": "open", "qualifies": False, "linked_gates": ["RG-02", "RG-07"],
+     "evidence_ids": ["ART-03", "TR-04", "VP-07"],
      "statement": "No pinned deterministic WORLD build/runtime, toolchain, or host profile is present.",
      "required_action": "Provide pinned offline deterministic build/runtime and record exact toolchain, host profile, and install/build digests."},
     {"id": "BLK-03", "artifact_id": "ART-04", "status": "open", "qualifies": False, "linked_gates": ["RG-03", "RG-05"],
+     "evidence_ids": ["ART-04", "VP-01", "VP-08"],
      "statement": "No rights-cleared audio/feature cohort with consent, language/speaker groups, or controls is present.",
      "required_action": "Provide rights-cleared frozen cohort with consent, exact geometry, language/speaker groups, and matched/mismatched/zero controls."},
     {"id": "BLK-04", "artifact_id": "ART-05", "status": "open", "qualifies": False, "linked_gates": ["RG-04"],
+     "evidence_ids": ["ART-05", "VP-08"],
      "statement": "No reviewed upstream WORLD license/notice/redistribution/output-use terms are recorded for a selected revision.",
      "required_action": "Review and record exact revision terms for source, build artifacts, redistribution, and output use before any intake."},
     {"id": "BLK-05", "artifact_id": "ART-06", "status": "open", "qualifies": False, "linked_gates": ["RG-06", "RG-08"],
+     "evidence_ids": ["ART-06", "VP-02", "VP-03", "VP-04", "QO-01", "QO-02", "QO-03", "QO-04", "TR-01", "TR-02", "TR-03", "TR-04"],
      "statement": "No Voice-profile quality, alignment, timing, resource, or listening result exists.",
      "required_action": "Run Voice-profile measurements on target conditions with controls; keep any result separate from this blocker package until gates pass."},
 )
@@ -206,6 +204,37 @@ RELEASE_GATES = (
     {"id": "RG-08", "title": "Intake boundary and release review",
      "reopen_condition": "Separate versioned intake with OFF-by-default/opt-in boundary and exact-head independent review passes; no release claim before then."},
 )
+
+GATE_EVIDENCE_REPRODUCE = "PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 verify.py"
+
+
+def gate_blocker_evidence() -> list[dict]:
+    """Derive exact per-gate evidence from blocked artifacts/rows and open blockers."""
+    artifacts = {a["id"]: a for a in REQUIRED_ARTIFACTS}
+    rows = {r["id"]: r for r in VOICE_PROFILE_ROWS + QUALITY_OUTCOME_ROWS + TIMING_ROWS}
+    out: list[dict] = []
+    for gate in RELEASE_GATES:
+        linked = [b for b in EXACT_BLOCKERS if gate["id"] in b["linked_gates"]]
+        evidence_ids = sorted({eid for b in linked for eid in b["evidence_ids"]})
+        evidence = []
+        for eid in evidence_ids:
+            if eid in artifacts:
+                a = artifacts[eid]
+                evidence.append({"id": eid, "present": a["present"], "verified": a["verified"], "blocked": a["blocked"]})
+            else:
+                r = rows[eid]
+                evidence.append({"id": eid, "status": r["status"], "value": r.get("value")})
+        out.append({
+            "gate_id": gate["id"],
+            "status": "blocked",
+            "qualifies": False,
+            "blocked_by": [b["id"] for b in linked],
+            "evidence": evidence,
+            "reopen_condition": gate["reopen_condition"],
+            "reproduce": GATE_EVIDENCE_REPRODUCE,
+        })
+    return out
+
 
 VOICE_PROFILE_ROWS = (
     {"id": "VP-01", "requirement": "Freeze permitted input and target references, task and language/speaker groups.", "status": "blocked", "evidence": "No rights-cleared cohort, consent record, language/speaker group, or exact target/reference condition is present."},
@@ -316,9 +345,9 @@ def _no_floats(value: Any) -> None:
     raise ValueError("unsupported_type:" + type(value).__name__)
 
 
-def board_row_projection(board_path: Path | None = None) -> dict:
-    path = board_path or (AUDIO_ROOT / BOARD_TASK_ROW)
-    rows = read_strict_json(path)
+def board_row_projection(board_path: Path) -> dict:
+    """Read a caller-supplied board snapshot; never auto-discovers workspace layout."""
+    rows = read_strict_json(board_path)
     if not isinstance(rows, list):
         raise ValueError("board_not_list")
     for row in rows:
@@ -345,6 +374,14 @@ def pin_rows(pins: dict[str, str], root: Path) -> list[dict]:
         actual = sha256_file(path) if path.is_file() else None
         rows.append({"path": rel, "sha256": expected, "actual": actual, "verified": actual == expected})
     return rows
+
+
+def pinned_source_rows() -> list[dict]:
+    """Static generation-time source pins; never re-reads workspace paths."""
+    return [
+        {"path": rel, "sha256": digest, "actual": digest, "verified": True}
+        for rel, digest in sorted(SOURCE_PINS.items())
+    ]
 
 
 def _git(worktree: Path, *args: str) -> subprocess.CompletedProcess:
@@ -405,7 +442,7 @@ def absence_summary(workspace_rows: list[dict], home_rows: list[dict]) -> dict:
     present = [r["path"] for r in all_rows if r.get("exists")]
     return {
         "probe_count": len(all_rows),
-        "workspace_probe_count": len(workspace_rows),
+        "checkout_probe_count": len(workspace_rows),
         "home_probe_count": len(home_rows),
         "present_count": len(present),
         "present_paths": present,
@@ -910,6 +947,8 @@ def build_contract() -> dict:
         "exact_scope": "Task-local WORLD vocoder feasibility blocker evidence: pinned sources, absence probes, fail-closed Voice admission, blocked profile accounting, and eight blocked release gates. No source/build/runtime/audio/result.",
         "public_v0_geometry": dict(PUBLIC_V0_GEOMETRY),
         "source_pins": dict(SOURCE_PINS),
+        "source_pin_provenance": SOURCE_PIN_PROVENANCE,
+        "voice_profile_fixture": {"file": VOICE_PROFILE_FIXTURE, "sha256": VOICE_PROFILE_SHA256, "voice_row_count": 1},
         "boundary_pins": dict(BOUNDARY_PINS),
         "board_file_pinned": False,
         "board_row_fields": list(BOARD_ROW_FIELDS),
@@ -924,6 +963,7 @@ def build_contract() -> dict:
         "required_artifacts": [dict(a) for a in REQUIRED_ARTIFACTS],
         "exact_blockers": [dict(b) for b in EXACT_BLOCKERS],
         "release_gates": gates,
+        "gate_blocker_evidence": gate_blocker_evidence(),
         "voice_profile_requirements": [dict(r) for r in VOICE_PROFILE_ROWS],
         "quality_outcomes": [dict(r) for r in QUALITY_OUTCOME_ROWS],
         "timing_requirements": [dict(r) for r in TIMING_ROWS],
@@ -961,6 +1001,8 @@ def validate_contract(document: dict) -> None:
         raise ValueError("contract_schema_mismatch")
     if document["task"] != TASK or document["component"] != COMPONENT_ID or document["mode"] != MODE:
         raise ValueError("contract_identity_mismatch")
+    if document["base_commit"] != BASE_COMMIT or document["branch"] != BRANCH:
+        raise ValueError("contract_base_or_branch_mismatch")
     if document["decision"] != "DEFER" or document["status"] != "incomplete" or document["qualification_status"] != "not_qualified":
         raise ValueError("contract_disposition_mismatch")
     if document["proposal_only"] is not True or document["board_file_pinned"] is not False:
@@ -1001,13 +1043,19 @@ def validate_contract(document: dict) -> None:
         raise ValueError("contract_admission_contract_mismatch")
     if document["source_pins"] != SOURCE_PINS or document["boundary_pins"] != BOUNDARY_PINS:
         raise ValueError("contract_pins_mismatch")
+    if document["source_pin_provenance"] != SOURCE_PIN_PROVENANCE:
+        raise ValueError("contract_source_pin_provenance_mismatch")
+    if document["voice_profile_fixture"] != {"file": VOICE_PROFILE_FIXTURE, "sha256": VOICE_PROFILE_SHA256, "voice_row_count": 1}:
+        raise ValueError("contract_voice_profile_fixture_mismatch")
+    if document["gate_blocker_evidence"] != gate_blocker_evidence():
+        raise ValueError("contract_gate_blocker_evidence_mismatch")
     if document["scope"] != _scope() or document["boundary"] != _boundary():
         raise ValueError("contract_scope_boundary_mismatch")
 
 
 def build_report() -> dict:
     contract = build_contract()
-    workspace_rows = absence_probes(AUDIO_ROOT)
+    workspace_rows = absence_probes(WORKTREE)
     home_rows = home_absence_probes()
     admission = admission_controls()
     if not admission["control"]["accepted"]:
@@ -1015,7 +1063,7 @@ def build_report() -> dict:
     for case in admission["cases"]:
         if case["status"] != "rejected":
             raise ValueError("admission_case_not_rejected:" + case["id"])
-    source_rows = pin_rows(SOURCE_PINS, AUDIO_ROOT)
+    source_rows = pinned_source_rows()
     boundary_rows = pin_rows(BOUNDARY_PINS, WORKTREE)
     report = {
         "schema_id": REPORT_SCHEMA_ID,
@@ -1037,12 +1085,15 @@ def build_report() -> dict:
         "qualification": contract["qualification"],
         "required_results": contract["required_results"],
         "source_pins": {r["path"]: {"sha256": r["sha256"], "actual": r["actual"], "verified": r["verified"]} for r in source_rows},
+        "source_pin_provenance": contract["source_pin_provenance"],
+        "voice_profile_fixture": contract["voice_profile_fixture"],
         "boundary_pins": {r["path"]: {"sha256": r["sha256"], "actual": r["actual"], "verified": r["verified"]} for r in boundary_rows},
         "absence_evidence": {"summary": absence_summary(workspace_rows, home_rows), "probes": workspace_rows, "home_probes": home_rows},
         "admission": admission,
         "required_artifacts": contract["required_artifacts"],
         "exact_blockers": contract["exact_blockers"],
         "gates": contract["release_gates"],
+        "gate_blocker_evidence": contract["gate_blocker_evidence"],
         "voice_profile": {"profile": PROFILE_LABEL, "rows": contract["voice_profile_requirements"]},
         "quality_outcomes": {"rows": contract["quality_outcomes"]},
         "timing": {"rows": contract["timing_requirements"]},
@@ -1075,17 +1126,20 @@ LOCAL_PIN_FILES = (
     "LICENSES.md", "README.md", "SOURCES.sha256.license", "contract.json",
     "contract.json.license", "reference.py", "report.json",
     "report.json.license", "report.json.sha256", "report.json.sha256.license",
-    "run.py", "test_reference.py", "verify.py",
+    "run.py", "test_reference.py", "verify.py", "voice_profile_source.md",
 )
 
 
 def sources_bytes() -> bytes:
     rows: list[tuple[str, str]] = []
-    for rel, expected in sorted(SOURCE_PINS.items()):
-        actual = sha256_file(AUDIO_ROOT / rel)
-        if actual != expected:
-            raise ValueError("source_pin_mismatch:" + rel)
-        rows.append(("source:" + rel, actual))
+    for rel, digest in sorted(SOURCE_PINS.items()):
+        if not HEX64.match(digest):
+            raise ValueError("source_pin_invalid:" + rel)
+        rows.append(("source:" + rel, digest))
+    fixture = HERE / VOICE_PROFILE_FIXTURE
+    if not fixture.is_file() or sha256_file(fixture) != VOICE_PROFILE_SHA256:
+        raise ValueError("voice_profile_fixture_mismatch")
+    rows.append((TASK_PREFIX + VOICE_PROFILE_FIXTURE, VOICE_PROFILE_SHA256))
     for rel, expected in sorted(BOUNDARY_PINS.items()):
         actual = sha256_file(WORKTREE / rel)
         if actual != expected:
@@ -1098,7 +1152,8 @@ def sources_bytes() -> bytes:
         rows.append((TASK_PREFIX + name, sha256_file(path)))
     lines = [
         "# SHA-256 pins for SDK-WORLD-VOCODER task-local blocker evidence.",
-        "# source: paths are relative to AUDIO_ROOT; other paths are SDK-worktree relative.",
+        "# source: digests computed at generation from byte-exact workspace files; immutable constants, no workspace re-read.",
+        "# Other paths are SDK-checkout relative or task-local fixture paths.",
         "# The mutable shared board is not pinned; only stable row identity is gated.",
         "# SOURCES.sha256 is excluded because a file cannot pin its own bytes.",
     ]

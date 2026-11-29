@@ -35,14 +35,8 @@ def report_bytes() -> tuple[bytes, str]:
 
 
 def sources_bytes() -> bytes:
-    for rel, expected in sorted(reference.SOURCE_PINS.items()):
-        actual = reference.sha256_file(reference.AUDIO_ROOT / rel)
-        if actual != expected:
-            raise ValueError("source_pin_mismatch:" + rel)
-    for rel, expected in sorted(reference.BOUNDARY_PINS.items()):
-        actual = reference.sha256_file(reference.WORKTREE / rel)
-        if actual != expected:
-            raise ValueError("boundary_pin_mismatch:" + rel)
+    # Pins are checked in reference.sources_bytes(); source pins are immutable
+    # generation-time constants, so nothing here depends on workspace layout.
     return reference.sources_bytes()
 
 
@@ -72,9 +66,9 @@ def write_once(targets: set[str]) -> str:
 
 def main(argv: list[str]) -> int:
     require_interpreter()
-    requested = set(argv[1:]) or {"all"}
+    requested = {"all" if arg == "--all" else arg for arg in argv[1:]} or {"all"}
     if not requested <= TARGETS:
-        print("usage: run.py [report.json|sources|readme|all]", file=sys.stderr)
+        print("usage: run.py [--all|report.json|sources|readme|all]", file=sys.stderr)
         return 2
     if "all" in requested:
         requested = {"report.json", "readme", "sources"}

@@ -250,5 +250,64 @@ class ScopeBaseTests(unittest.TestCase):
             self.assertIsNone(reference.scope_base(repo, ("missing-one", "missing-two")))
 
 
+class ExactHeadAndEvidenceTests(unittest.TestCase):
+    def test_exact_base_and_branch(self):
+        self.assertEqual(reference.BASE_COMMIT, "b76f0788c22a613b60f11d2084f9dc979aaccb04")
+        self.assertEqual(reference.BRANCH, "swarm/SDK-WORLD-VOCODER")
+        self.assertEqual(reference.build_contract()["base_commit"], reference.BASE_COMMIT)
+        self.assertEqual(reference.build_report()["base_commit"], reference.BASE_COMMIT)
+
+    def test_no_workspace_layout_dependency(self):
+        self.assertFalse(hasattr(reference, "AUDIO_ROOT"))
+        self.assertNotIn(reference.BOARD_TASK_ROW, reference.SOURCE_PINS)
+        source = (HERE / "reference.py").read_text(encoding="utf-8")
+        self.assertNotIn("_find_audio_root", source)
+        self.assertNotIn("AUDIO_ROOT /", source)
+
+    def test_profile_fixture_local_and_pinned(self):
+        path = HERE / reference.VOICE_PROFILE_FIXTURE
+        self.assertTrue(path.is_file())
+        self.assertEqual(reference.sha256_file(path), reference.VOICE_PROFILE_SHA256)
+        rows = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("| Voice |")]
+        self.assertEqual(len(rows), 1)
+        for phrase in reference.PROFILE_PHRASES:
+            self.assertIn(phrase, rows[0])
+
+    def test_gate_blocker_evidence_exact_and_derived(self):
+        matrix = reference.gate_blocker_evidence()
+        contract = reference.build_contract()
+        report = reference.build_report()
+        self.assertEqual([e["gate_id"] for e in matrix], [f"RG-{i:02d}" for i in range(1, 9)])
+        self.assertEqual(contract["gate_blocker_evidence"], matrix)
+        self.assertEqual(report["gate_blocker_evidence"], matrix)
+        blockers = {b["id"]: b for b in contract["exact_blockers"]}
+        artifacts = {a["id"]: a for a in contract["required_artifacts"]}
+        row_ids = {r["id"] for r in contract["voice_profile_requirements"] + contract["quality_outcomes"] + contract["timing_requirements"]}
+        for entry in matrix:
+            self.assertEqual(entry["status"], "blocked")
+            self.assertFalse(entry["qualifies"])
+            self.assertEqual(entry["blocked_by"], sorted(bid for bid, b in blockers.items() if entry["gate_id"] in b["linked_gates"]))
+            self.assertTrue(entry["evidence"])
+            self.assertEqual(entry["reproduce"], reference.GATE_EVIDENCE_REPRODUCE)
+            for item in entry["evidence"]:
+                self.assertTrue(item["id"] in artifacts or item["id"] in row_ids)
+                if item["id"] in artifacts:
+                    self.assertFalse(item["present"])
+                    self.assertFalse(item["verified"])
+                    self.assertTrue(item["blocked"])
+                else:
+                    self.assertEqual(item["status"], "blocked")
+        for blocker in blockers.values():
+            self.assertTrue(blocker["evidence_ids"])
+            covered = {item["id"] for e in matrix if blocker["id"] in e["blocked_by"] for item in e["evidence"]}
+            self.assertTrue(set(blocker["evidence_ids"]) <= covered)
+
+    def test_source_pins_are_static_and_report_copy(self):
+        report = reference.build_report()
+        self.assertEqual(report["source_pins"], {p: {"sha256": d, "actual": d, "verified": True} for p, d in reference.SOURCE_PINS.items()})
+        self.assertEqual(report["source_pin_provenance"], reference.SOURCE_PIN_PROVENANCE)
+        self.assertEqual(len(report["boundary_pins"]), 8)
+
+
 if __name__ == "__main__":
     unittest.main()

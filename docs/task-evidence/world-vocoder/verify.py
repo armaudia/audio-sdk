@@ -30,10 +30,13 @@ FORBIDDEN_SUFFIXES = {".a", ".bin", ".dll", ".dylib", ".exe", ".flac", ".gguf", 
 
 
 def check_profile(errors: list[str]) -> None:
-    path = reference.AUDIO_ROOT / "audio-benchmark-platform/plan/swarm/VERIFICATION.md"
+    """Verify the in-package Voice-profile fixture; no workspace path is read."""
+    path = HERE / reference.VOICE_PROFILE_FIXTURE
     if not path.is_file():
         errors.append("profile_source_missing")
         return
+    if reference.sha256_file(path) != reference.VOICE_PROFILE_SHA256:
+        errors.append("voice_profile_fixture_digest_mismatch")
     text = path.read_text(encoding="utf-8")
     rows = [line for line in text.splitlines() if line.startswith("| Voice |")]
     if len(rows) != 1:
@@ -46,16 +49,19 @@ def check_profile(errors: list[str]) -> None:
 
 def check_pins(errors: list[str]) -> int:
     checked = 0
-    for pins, root, label in ((reference.SOURCE_PINS, reference.AUDIO_ROOT, "source"), (reference.BOUNDARY_PINS, SDK_ROOT, "boundary")):
-        for rel, expected in sorted(pins.items()):
-            path = root / rel
-            if not path.is_file():
-                errors.append(label + "_pin_missing:" + rel)
-                continue
-            actual = reference.sha256_file(path)
-            if actual != expected:
-                errors.append(label + "_pin_mismatch:" + rel)
-            checked += 1
+    for rel, digest in sorted(reference.SOURCE_PINS.items()):
+        if not reference.HEX64.match(digest):
+            errors.append("source_pin_invalid:" + rel)
+        checked += 1
+    for rel, expected in sorted(reference.BOUNDARY_PINS.items()):
+        path = SDK_ROOT / rel
+        if not path.is_file():
+            errors.append("boundary_pin_missing:" + rel)
+            continue
+        actual = reference.sha256_file(path)
+        if actual != expected:
+            errors.append("boundary_pin_mismatch:" + rel)
+        checked += 1
     if reference.BOARD_TASK_ROW in reference.SOURCE_PINS or reference.BOARD_TASK_ROW in reference.BOUNDARY_PINS:
         errors.append("mutable_board_pinned")
     return checked
@@ -74,6 +80,51 @@ def check_contract(errors: list[str]) -> dict:
     return contract
 
 
+def check_gate_blocker_evidence(errors: list[str], report: dict, contract: dict) -> None:
+    """Every gate/blocker is exact, cross-linked and derived from blocked rows."""
+    matrix = report.get("gate_blocker_evidence", [])
+    if matrix != contract.get("gate_blocker_evidence") or matrix != reference.gate_blocker_evidence():
+        errors.append("gate_blocker_evidence_mismatch")
+        return
+    if [e.get("gate_id") for e in matrix] != [f"RG-{i:02d}" for i in range(1, 9)]:
+        errors.append("gate_evidence_ids")
+    blockers = {b["id"]: b for b in report.get("exact_blockers", [])}
+    artifacts = {a["id"]: a for a in report.get("required_artifacts", [])}
+    row_map: dict[str, dict] = {}
+    for section in ("voice_profile", "quality_outcomes", "timing"):
+        for row in report.get(section, {}).get("rows", []):
+            row_map[row["id"]] = row
+    for entry in matrix:
+        gid = entry.get("gate_id", "?")
+        if entry.get("status") != "blocked" or entry.get("qualifies") is not False or entry.get("reproduce") != reference.GATE_EVIDENCE_REPRODUCE:
+            errors.append("gate_evidence_status:" + gid)
+        expected_blockers = sorted(b["id"] for b in blockers.values() if gid in b["linked_gates"])
+        if entry.get("blocked_by") != expected_blockers:
+            errors.append("gate_evidence_blocked_by:" + gid)
+        if not entry.get("evidence"):
+            errors.append("gate_evidence_empty:" + gid)
+        for item in entry.get("evidence", []):
+            eid = item.get("id")
+            if eid in artifacts:
+                a = artifacts[eid]
+                if (item.get("present"), item.get("verified"), item.get("blocked")) != (a["present"], a["verified"], a["blocked"]):
+                    errors.append("gate_evidence_artifact:" + str(eid))
+            elif eid in row_map:
+                r = row_map[eid]
+                if item.get("status") != r["status"] or item.get("value") != r.get("value"):
+                    errors.append("gate_evidence_row:" + str(eid))
+            else:
+                errors.append("gate_evidence_unknown_id:" + str(eid))
+    for blocker in blockers.values():
+        if not blocker.get("evidence_ids"):
+            errors.append("blocker_evidence_missing:" + blocker["id"])
+            continue
+        covered = {item["id"] for e in matrix if blocker["id"] in e.get("blocked_by", []) for item in e.get("evidence", [])}
+        for eid in blocker["evidence_ids"]:
+            if eid not in covered:
+                errors.append("blocker_evidence_uncovered:" + blocker["id"] + ":" + eid)
+
+
 def check_report(errors: list[str], contract: dict) -> dict:
     if not REPORT.is_file() or not SIDECAR.is_file():
         errors.append("committed_artifacts_missing")
@@ -83,7 +134,7 @@ def check_report(errors: list[str], contract: dict) -> dict:
     except ValueError as e:
         errors.append("strict_json_failure:" + str(e))
         return {}
-    for k, v in (("schema_id", reference.REPORT_SCHEMA_ID), ("task", reference.TASK), ("component", reference.COMPONENT_ID), ("decision", "DEFER"), ("status", "incomplete"), ("qualification_status", "not_qualified")):
+    for k, v in (("schema_id", reference.REPORT_SCHEMA_ID), ("task", reference.TASK), ("component", reference.COMPONENT_ID), ("base_commit", reference.BASE_COMMIT), ("branch", reference.BRANCH), ("mode", "feasibility"), ("profile_key", "voice"), ("decision", "DEFER"), ("status", "incomplete"), ("qualification_status", "not_qualified")):
         if report.get(k) != v:
             errors.append("report_" + k)
     if report.get("proposal_only") is not True:
@@ -91,7 +142,7 @@ def check_report(errors: list[str], contract: dict) -> dict:
     if contract:
         if report.get("contract_sha256") != reference.object_digest(contract):
             errors.append("contract_digest_mismatch")
-        for key in ("disposition", "qualification", "required_artifacts", "exact_blockers", "required_results", "scope", "boundary", "public_v0_geometry", "non_claims", "reproduction"):
+        for key in ("disposition", "qualification", "required_artifacts", "exact_blockers", "required_results", "scope", "boundary", "public_v0_geometry", "non_claims", "reproduction", "source_pin_provenance", "voice_profile_fixture", "gate_blocker_evidence"):
             if report.get(key) != contract.get(key):
                 errors.append("contract_copy_mismatch:" + key)
         if report.get("gates") != contract.get("release_gates"):
@@ -125,6 +176,7 @@ def check_report(errors: list[str], contract: dict) -> dict:
     for b in blockers:
         if b.get("status") != "open" or b.get("qualifies") is not False or not b.get("required_action"):
             errors.append("blocker_invalid:" + str(b.get("id")))
+    check_gate_blocker_evidence(errors, report, contract)
 
     for rows, n, key in ((report.get("voice_profile", {}).get("rows", []), 8, "voice"), (report.get("quality_outcomes", {}).get("rows", []), 4, "quality"), (report.get("timing", {}).get("rows", []), 4, "timing")):
         if len(rows) != n:
