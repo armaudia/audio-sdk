@@ -25,10 +25,9 @@ def main(argv: list[str] | None = None) -> int:
     write(HERE / "contract.json", reference.canonical_bytes(contract))
     report_bytes = reference.canonical_bytes(report)
     write(HERE / "report.json", report_bytes)
-    digest = reference.report_digest(report)
-    write(HERE / "report.json.sha256", (digest + "  report.json\n").encode("utf-8"))
-    write(HERE / "SOURCES.sha256", reference.sources_manifest().encode("utf-8"))
-    write(HERE / "SOURCES.sha256", reference.sources_manifest().encode("utf-8"))
+    digest = reference.sha256_bytes(report_bytes)
+    write(HERE / "report.json.sha256", (digest + "  report.json\n").encode("ascii"))
+    write(HERE / "SOURCES.sha256", reference.sources_manifest().encode("ascii"))
     print(f"wrote contract/report/sources report_sha256={digest}")
     return 0
 

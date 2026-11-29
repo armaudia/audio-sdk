@@ -23,24 +23,41 @@ TITLE = "Vosk"
 PROFILE = "Rate"
 CONTRACT_ID = "audio-sdk/vosk-feasibility/0.1"
 CONTRACT_SCHEMA_ID = "audio-sdk/task-evidence-contract/0.2"
-REPORT_SCHEMA_ID = "audio-sdk/task-evidence-report/0.3"
+REPORT_SCHEMA_ID = "audio-sdk/task-evidence-report/0.4"
 DECISION = "DEFER"
 STATUS = "incomplete"
 QUALIFICATION_STATUS = "not_qualified"
-BASE_COMMIT = "26bc48c58f9d69571571fa651862dcbe0fe1172d"
+BASE_COMMIT = "b76f0788c22a613b60f11d2084f9dc979aaccb04"
 BRANCH = "swarm/SDK-VOSK"
 TASK_PREFIX = "docs/task-evidence/vosk/"
 SCOPE_BASE_REFS = ("origin/main", "main")
 
 HERE = Path(__file__).resolve().parent
 WORKTREE = HERE.parents[2]
-AUDIO_ROOT = WORKTREE.parents[2]
 
 SOURCE_PINS = {
     "audio-benchmark-platform/plan/swarm/VERIFICATION.md": "3f2631333e4436a6441236a2b21f4d5b45fb3bb3619f600767e22eb957f77910",
     "audio-benchmark-platform/plan/INVENTORY.json": "46d09945deb235cdd948eb48f827aa15fc24ddc8c902668810f7718fc00f889c",
     "audio-benchmark-platform/plan/audio-sdk/README.md": "f72d6b50a61e7ff469cda0480e8f5ffa93edbfe747a45624db5faad54847be06",
     "cpp-library/pipeline-validation/playback-speed-candidates.md": "661a471ad50e3335b18fdb6d8664f6fda0534ad37196fb9e3f58ff61c58f34b3",
+}
+
+# Byte-exact task-local snapshots of SOURCE_PINS. A clean detached checkout of
+# the PR head reads only these package-local files; no parent workspace layout
+# or mutable full board is consulted.
+FIXTURE_FOR_SOURCE = {
+    "audio-benchmark-platform/plan/swarm/VERIFICATION.md": "fixtures/VERIFICATION.md",
+    "audio-benchmark-platform/plan/INVENTORY.json": "fixtures/INVENTORY.json",
+    "audio-benchmark-platform/plan/audio-sdk/README.md": "fixtures/audio-sdk-plan-README.md",
+    "cpp-library/pipeline-validation/playback-speed-candidates.md": "fixtures/playback-speed-candidates.md",
+}
+
+DIGEST_CONTRACT = {
+    "algorithm": "sha256",
+    "scope": "canonical report.json bytes, including the trailing LF",
+    "sidecar": "report.json.sha256",
+    "self_referential_field": False,
+    "note": "The sidecar is the digest of the committed report.json file bytes; report.json contains no digest of itself.",
 }
 
 BOUNDARY_PINS = {
@@ -253,7 +270,8 @@ def _no_floats(obj: Any) -> None:
 
 
 def resolve_source(rel: str) -> Path:
-    return AUDIO_ROOT / rel
+    """Return the package-local byte-exact snapshot of a pinned source document."""
+    return HERE / FIXTURE_FOR_SOURCE[rel]
 
 
 def resolve_worktree(rel: str) -> Path:
@@ -346,6 +364,13 @@ def build_contract() -> dict[str, Any]:
             "benchmark_or_release_claim": False,
         },
         "source_pins": SOURCE_PINS,
+        "source_snapshots": {
+            "policy": "package_local_byte_exact_fixtures",
+            "paths": FIXTURE_FOR_SOURCE,
+            "workspace_layout_dependency": False,
+            "mutable_full_board_hash_used": False,
+        },
+        "digest_contract": DIGEST_CONTRACT,
         "boundary_pins": BOUNDARY_PINS,
         "linked_row_identity": lri,
         "profile_requirements": {
@@ -378,6 +403,8 @@ def build_report() -> dict[str, Any]:
         "qualification": contract["qualification"],
         "linked_row_identity": contract["linked_row_identity"],
         "source_pins": SOURCE_PINS,
+        "source_snapshots": contract["source_snapshots"],
+        "digest_contract": DIGEST_CONTRACT,
         "boundary_pins": BOUNDARY_PINS,
         "absence_summary": absence,
         "profile_requirements": contract["profile_requirements"],
@@ -392,19 +419,21 @@ def build_report() -> dict[str, Any]:
             "PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3 docs/task-evidence/vosk/verify.py",
         ],
     }
-    report["report_sha256"] = sha256_bytes(canonical_bytes({k: v for k, v in report.items() if k != "report_sha256"}))
     return report
 
 
 def report_digest(report: dict[str, Any]) -> str:
-    body = {k: v for k, v in report.items() if k != "report_sha256"}
-    return sha256_bytes(canonical_bytes(body))
+    """SHA-256 of the exact canonical bytes written to report.json."""
+    return sha256_bytes(canonical_bytes(report))
 
 
 def sources_manifest() -> str:
     rows: list[tuple[str, str]] = []
     for name in sorted(p.name for p in HERE.iterdir() if p.is_file() and p.name != "SOURCES.sha256"):
         rows.append((name, sha256_file(HERE / name)))
+    fixtures = HERE / "fixtures"
+    for name in sorted(p.name for p in fixtures.iterdir() if p.is_file()):
+        rows.append((f"fixture:{name}", sha256_file(fixtures / name)))
     for rel, expected in sorted(SOURCE_PINS.items()):
         actual = sha256_file(resolve_source(rel))
         if actual != expected:
@@ -426,6 +455,13 @@ def git_commit(worktree: Path, ref: str) -> str | None:
     r = _git_scope(worktree, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
     sha = r.stdout.strip()
     return sha if r.returncode == 0 and sha else None
+
+
+def verification_base(worktree: Path) -> str | None:
+    """Prefer the recorded exact base; fall back to merge-base for fixture repos."""
+    if git_commit(worktree, BASE_COMMIT) is not None:
+        return BASE_COMMIT
+    return scope_base(worktree)
 
 
 def scope_base(worktree: Path, refs: tuple[str, ...] = SCOPE_BASE_REFS) -> str | None:
