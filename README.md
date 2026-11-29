@@ -22,7 +22,7 @@ sample-rate conversion, and any sequencing across providers.
 
 ## Pipeline examples and recipes
 
-| Example or recipe | Implementation |
+| Example or recipe | Status and scope |
 | --- | --- |
 | [C provider switching](examples/README.md#c-provider-switching) | `as_example_c` processes the same synthetic impulse in independent Speex and high-pass sessions and prints output validity ranges. |
 | [Python WAV switching](examples/README.md#python-wav-switching) | Processes the same mono 16 kHz PCM16 WAV in independent provider sessions, with explicit sample conversion and a fixed input sample rate. |
@@ -30,28 +30,51 @@ sample-rate conversion, and any sequencing across providers.
 | [Duplex recipe](docs/task-evidence/pipe-duplex/README.md) | Synthetic host fixture with timestamped render alignment, a pinned SpeexDSP MDF reference CLI, noise suppression and peak-limiter policy stages, and an optional residual-suppression surrogate. |
 | [Control recipe](docs/task-evidence/pipe-control/README.md) | Synthetic identity loopback with explicit drain and session switching. A separate probe installs a fixture wheel and loads its providers and recipes. |
 | [Buffered playout recipe](docs/task-evidence/pipe-playout/README.md) | Deferred. The synthetic fixture exercises pipeline admission and a 1× bypass. Rate changes depend on an approved Bungee Basic runtime and playback evidence. |
+| [Offline cleanup recipe](docs/task-evidence/pipe-offline/README.md) | Deferred. The readiness checks record gaps in file decoding, DeepFilterNet3 runtime and checkpoint clearance, and independent loudness and peak measurement. |
+| [Packet-loss recovery and receive conditioning](docs/task-evidence/pipe-receive/README.md) | Deferred. The readiness checks require a pinned Opus 1.4 runtime, a cleared packet-loss test set and an approved limiter binding. |
+| [Offline voice recipe](docs/task-evidence/pipe-voice/README.md) | Deferred. The readiness checks require pinned MeanVC2 and Seed-VC 25M assets and runtimes, speaker consent, target-voice provenance and a cleared evaluation cohort. |
 
-The two switching examples use the public session API. Recipe directories
-contain developer reference hosts and synthetic fixtures under `docs/task-evidence/`.
+The two switching examples use the public session API. Capture, duplex and
+control are synthetic reference hosts. The deferred recipes record prerequisites
+under `docs/task-evidence/`.
 
 ## Adapters
 
-The v0 provider API supports adapters compiled and registered by the host. The
-[external provider example](conformance/external_provider/README.md) shows how
-to build and register one against the installed SDK. The
-[provider intake guide](docs/provider-intake.md) covers caller-supplied assets
-and the evidence required for integration.
+The v0 provider API lets hosts compile and explicitly register source-linked
+adapters. The [provider intake guide](docs/provider-intake.md) covers
+caller-supplied assets and integration evidence.
 
-These third-party integrations are tracked as deferred. Their evidence records
-describe the required runtime, access or licensing, and qualification work.
+### Runnable examples and developer references
 
-| Candidate | Evidence |
+| Example | What it exercises |
 | --- | --- |
-| **Krisp** | [Noise and Background Voice Cancellation SDK](docs/task-evidence/krisp-noise-cancellation-background-voice-cancellation-sdk/README.md), [Voice Isolation 2.5](docs/task-evidence/krisp-voice-isolation-2-5/README.md) and [Accent Conversion](docs/task-evidence/krisp-accent-conversion/README.md). The separate [public-output scoring study](docs/task-evidence/krisp-voice-isolation-public-output-scoring/README.md) records the missing cohort, scoring runtime and permissions. |
-| **Other speech enhancement SDKs** | ai-coustics [Quail](docs/task-evidence/ai-coustics-quail/README.md) and [Rook](docs/task-evidence/ai-coustics-rook/README.md), [Desert Ant Labs Clear](docs/task-evidence/desert-ant-labs-clear/README.md), Hecttor [Hermes](docs/task-evidence/hecttor-hermes-noise-cancellation/README.md) and [commercial products](docs/task-evidence/hecttor-commercial-ecosystem-products/README.md), [Loudness AI Noise Remover](docs/task-evidence/loudness-ai-ai-noise-remover-sdk/README.md) and [NVIDIA Background Noise Removal v2.1](docs/task-evidence/nvidia-background-noise-removal-v2-1/README.md). |
-| **Voice and session hosts** | [Hume Octave](docs/task-evidence/hume-octave/README.md), [LiveKit Python host adapter](docs/task-evidence/livekit-python-host-adapter/README.md) and [LiveKit turn detection](docs/task-evidence/livekit-turn-detection/README.md). |
-| **Time-scale and pitch** | [Bungee Pro](docs/task-evidence/bungee-pro/README.md), [DIRAC legacy ZTX](docs/task-evidence/dirac-legacy-ztx/README.md) and [IRCAM SuperVP](docs/task-evidence/ircam-supervp/README.md). |
+| [External provider conformance](conformance/external_provider/README.md) | Compiles against installed headers and checks the v0 lifecycle, sample accounting and failure behavior using delay and fault fixtures. |
+| [Caller-supplied asset registration](conformance/provider_registration/README.md) | Opts in to a source-linked fixture, registers it in one registry and checks missing or tampered assets. |
+| Native reference tools | [SpeexDSP MDF](docs/task-evidence/speexdsp-mdf-reference/README.md) builds from the pinned vendored source. [Bungee Basic](docs/task-evidence/bungee-basic/NATIVE.md) builds from separately staged source. Both run synthetic PCM in standalone tools. |
+| Synthetic C cross-checks | Opt-in builds test [SoundTouch](docs/task-evidence/soundtouch/README.md), [Rubber Band R3 streaming](docs/task-evidence/rubber-band-r3-streaming/README.md) and [WebRTC AEC3](docs/task-evidence/webrtc-aec3/provider/) surrogates. |
+
+### Deferred third-party integrations
+
+Krisp and the other candidates below have readiness records. The records
+identify the runtime or assets, access and rights, and qualification evidence
+needed for each integration.
+
+| Category | Candidates and evidence |
+| --- | --- |
+| **Krisp** | [Noise and Background Voice Cancellation SDK](docs/task-evidence/krisp-noise-cancellation-background-voice-cancellation-sdk/README.md), [Voice Isolation 2.5](docs/task-evidence/krisp-voice-isolation-2-5/README.md) and [Accent Conversion](docs/task-evidence/krisp-accent-conversion/README.md) require approved SDK artifacts and vendor entitlement. The separate [public-output scoring study](docs/task-evidence/krisp-voice-isolation-public-output-scoring/README.md) records the missing cohort, scoring runtime and permissions. |
+| **Speech enhancement SDKs** | ai-coustics [Quail](docs/task-evidence/ai-coustics-quail/README.md) and [Rook](docs/task-evidence/ai-coustics-rook/README.md), [Desert Ant Labs Clear](docs/task-evidence/desert-ant-labs-clear/README.md), Hecttor [Hermes](docs/task-evidence/hecttor-hermes-noise-cancellation/README.md) and [commercial products](docs/task-evidence/hecttor-commercial-ecosystem-products/README.md), [Loudness AI Noise Remover](docs/task-evidence/loudness-ai-ai-noise-remover-sdk/README.md), [NVIDIA Background Noise Removal v2.1](docs/task-evidence/nvidia-background-noise-removal-v2-1/README.md), [Rapidly Speech Denoise](docs/task-evidence/rapidly-speech-denoise-sdk/README.md) and [Revoize Speech Enhancement](docs/task-evidence/revoize-speech-enhancement-sdk/README.md). |
+| **Voice activity and turn detection** | [Picovoice Cobra](docs/task-evidence/picovoice-cobra/README.md), [PulseVAD](docs/task-evidence/pulsevad/README.md) and [LiveKit turn detection](docs/task-evidence/livekit-turn-detection/README.md). |
+| **Voice and session hosts** | [Hume Octave](docs/task-evidence/hume-octave/README.md), [Sanas Accent Translation](docs/task-evidence/sanas-accent-translation/README.md) and [LiveKit Python host adapter](docs/task-evidence/livekit-python-host-adapter/README.md). |
+| **Time-scale and pitch** | [Bungee Pro](docs/task-evidence/bungee-pro/README.md), [DIRAC legacy ZTX](docs/task-evidence/dirac-legacy-ztx/README.md), [IRCAM SuperVP](docs/task-evidence/ircam-supervp/README.md), [SampleSumo TS](docs/task-evidence/samplesumo-ts/README.md), [zplane ELASTIQUE](docs/task-evidence/zplane-elastique/README.md) and [Zynaptiq ZTX](docs/task-evidence/zynaptiq-ztx/README.md). |
 | **Feedback control and repair** | [Espressif HOWL 1.4.2](docs/task-evidence/espressif-howl-1-4-2/README.md) and [MATLAB/LTFAT/CVX sparse declipping](docs/task-evidence/matlab-ltfat-cvx-sparse-declipping-tools/README.md). |
+
+### Model-runtime adapter evidence
+
+The [ONNX Runtime reference](docs/task-evidence/onnx-runtime-reference-runtime/README.md)
+and [ONNX I/O binding and DPDFNet batch fixture](docs/task-evidence/onnx-runtime-i-o-binding-and-fused-dpdfnet-batch/README.md)
+exercise proposed interfaces with synthetic inputs. The
+[PyTorch and SpeechBrain adapter study](docs/task-evidence/pytorch-and-speechbrain-adapters/README.md)
+records runtime, checkpoint and rights blockers. All three studies remain deferred.
 
 ## Build and test
 
@@ -104,11 +127,6 @@ algorithms, synthetic fixtures, evaluation tooling and readiness records. The
 [evidence handoff guide](docs/evidence-handoff.md) describes how the SDK records
 fixture results.
 
-Recent developer fixtures include a [native Bungee Basic reference](docs/task-evidence/bungee-basic/NATIVE.md)
-that builds separately staged source, and opt-in C cross-checks for the
-[SoundTouch surrogate](docs/task-evidence/soundtouch/README.md),
-[Rubber Band R3 streaming surrogate](docs/task-evidence/rubber-band-r3-streaming/README.md)
-and [WebRTC AEC3 surrogate](docs/task-evidence/webrtc-aec3/provider/).
 The [Speex preprocessor optimization fixture](docs/task-evidence/speex-one-preprocessor-optimization/README.md)
 compares one versus two native SpeexDSP preprocessor states on synthetic input.
 
@@ -122,7 +140,7 @@ compares one versus two native SpeexDSP preprocessor states on synthetic input.
 - **Follow-on contracts** · [Ordered processing chains](docs/task-evidence/ordered-chain-graph/README.md), [duplex clocks](docs/task-evidence/duplex-clocks/README.md), [analysis events](docs/task-evidence/analysis-events/README.md), [elastic PCM packets](docs/task-evidence/elastic-pcm-packets/README.md), [neural runtime boundary](docs/task-evidence/neural-runtime-boundary/README.md), [engine v1](docs/task-evidence/engine-v1/README.md).
 - **Evaluation** · [Blind listening and MUSHRA-style design](docs/task-evidence/ab-blind-listening-and-mushra-style-design/README.md), [ERLE and double-talk preservation](docs/task-evidence/erle-and-double-talk-preservation/README.md), [impairment taxonomy](docs/task-evidence/quality-impairment-taxonomy/README.md), [SI-SDR, SDR and SNR](docs/task-evidence/si-sdr-sdr-and-snr/README.md), [SRMR and reverberation metrics](docs/task-evidence/srmr-and-reverb-metrics/README.md), [STOI and ESTOI](docs/task-evidence/stoi-estoi/README.md).
 - **Integration and qualification tooling** · [Benchmark subprocess protocol](docs/task-evidence/bench-subprocess-protocol/README.md), [C/Rust bindings](docs/task-evidence/c-raii-rust-c-bindings/README.md), [Clang sanitizer matrix](docs/task-evidence/clang-sanitizers-qualification-matrix/README.md), [libFuzzer stream-sequence target](docs/task-evidence/libfuzzer-abi-stream-sequence/README.md), [nightly release evidence installer fixture](docs/task-evidence/nightly-release-evidence-installer/README.md).
-- **Host and runtime experiments** · [Core Audio duplex callback replay](docs/task-evidence/coreaudio-audiounit-duplex-host/README.md), [Apple native and Emscripten/Node package probe](docs/task-evidence/apple-and-browser-runtime-qualification/README.md), [synthetic ONNX Runtime adapter boundary](docs/task-evidence/onnx-runtime-reference-runtime/README.md), [buffer occupancy controller](docs/task-evidence/buffer-occupancy-controller/README.md).
+- **Host and runtime experiments** · [Core Audio duplex callback replay](docs/task-evidence/coreaudio-audiounit-duplex-host/README.md), [Apple native and Emscripten/Node package probe](docs/task-evidence/apple-and-browser-runtime-qualification/README.md), [buffer occupancy controller](docs/task-evidence/buffer-occupancy-controller/README.md).
 - **Synthetic enhancement and detection fixtures** · [Fast VAD](docs/task-evidence/fast-vad-0-2-1/README.md), [WebRTC APM noise suppression](docs/task-evidence/webrtc-apm-ns/README.md), [FFmpeg afwtdn](docs/task-evidence/ffmpeg-afwtdn/README.md).
 - **Synthetic tempo and rate fixtures** · [FFmpeg atempo](docs/task-evidence/ffmpeg-atempo/README.md), [offline Rubber Band R3](docs/task-evidence/rubber-band-r3-offline/README.md), [Sonic](docs/task-evidence/sonic/README.md), [phase vocoder baseline](docs/task-evidence/phase-vocoder-baseline/README.md), [aubio onset and tempo](docs/task-evidence/aubio/README.md).
 - **Readiness studies** · [Noise-aware shaping and DRC](docs/task-evidence/noise-aware-shaping-plus-drc/README.md), [non-stationary Gabor time-scale modification](docs/task-evidence/non-stationary-gabor-tsm/README.md), [NU-Wave 2 bandwidth extension](docs/task-evidence/nu-wave-2/README.md).
