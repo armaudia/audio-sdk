@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
+# SPDX-License-Identifier: Apache-2.0
+# SHA-256 pins for SDK-VITS-STREAMING-ADAPTATION; worktree: paths are SDK-worktree-relative.
+# The mutable full plan/swarm/TASKS.json is intentionally not pinned or hashed.
+e239a767e5be4dcf0d1a73546389774e0a7a5cf3a709d406538434af3e500bf9  docs/task-evidence/vits-streaming-adaptation/LICENSES.md
+7f7e88defcc165ae8ba4be008be21c3a03fc5265d3fef198b4d8d0688a6fcac0  docs/task-evidence/vits-streaming-adaptation/README.md
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/vits-streaming-adaptation/SOURCES.sha256.license
+3c663a2a11597e56b3314706dc97eb675a4a527912b301ee70d35009119bef3a  docs/task-evidence/vits-streaming-adaptation/contract.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/vits-streaming-adaptation/contract.json.license
+55b8aec16434f4f6b8c66e408f57bf37acecd5122e123f37e4b51b00a4f7d258  docs/task-evidence/vits-streaming-adaptation/reference.py
+3371bc761897fe8786883b088970dabb585da942ca9d9c5b5d2625ecfe0cfd4b  docs/task-evidence/vits-streaming-adaptation/report.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/vits-streaming-adaptation/report.json.license
+d17845c59dce13fc2ece7d06eb15f8306c38dc73c546b1ad45a5a658b598edf5  docs/task-evidence/vits-streaming-adaptation/report.json.sha256
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/vits-streaming-adaptation/report.json.sha256.license
+6d7ce35951da05f3edf58d0407fed8f308708ac765e1101ac0021020513aa249  docs/task-evidence/vits-streaming-adaptation/run.py
+568d82f80d105dad2ceca5ad643f68f3630605b1e483aaaf4dfe026089868ff1  docs/task-evidence/vits-streaming-adaptation/test_reference.py
+d03e505d7e3e44e5e9f4750c157913707499b01a8cbf98d6fd0bab42499c6293  docs/task-evidence/vits-streaming-adaptation/verify.py
+ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415  worktree:.github/workflows/ci.yml
+af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04  worktree:CMakeLists.txt
+f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69  worktree:CONTRACTS.md
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  worktree:LICENSES/Apache-2.0.txt
+c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  worktree:REUSE.toml
+f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  worktree:api/include/audio_sdk/provider_v0.h
+a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  worktree:api/include/audio_sdk/session_v0.h
