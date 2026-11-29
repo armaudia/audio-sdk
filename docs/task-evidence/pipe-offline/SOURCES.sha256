@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
+# SPDX-License-Identifier: Apache-2.0
+# SHA-256 pins for SDK-PIPE-OFFLINE; worktree: paths are SDK-worktree-relative.
+# The mutable full plan/swarm/TASKS.json is intentionally not pinned or hashed.
+# External DeepFilterNet3 asset bytes are observation metadata only, not package files.
+86d3cfe827bd6c1c9efbfdc49b0bed1da9ef674a62ac434bc6f857ada3a05e84  docs/task-evidence/pipe-offline/LICENSES.md
+8c53740f4458677a977f164602845b1874c01b19ee40f611ad33f0739facbd33  docs/task-evidence/pipe-offline/README.md
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-offline/SOURCES.sha256.license
+a2a1266f637022266593acfcdee92a27802c1c5a660b2076b238d28106357d7d  docs/task-evidence/pipe-offline/contract.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-offline/contract.json.license
+5d7f7beacd4717236f956d3a0a8868919a11183e889cb6517d8876e76ec66652  docs/task-evidence/pipe-offline/reference.py
+5b4a1db339b1eb6ccd57ea3a14a581d7ca5984561913b88bb2853da86909e010  docs/task-evidence/pipe-offline/report.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-offline/report.json.license
+b57cbbf63073b6de74f9bffed5c3bb838a889b7b860731833cff6757092f9366  docs/task-evidence/pipe-offline/report.json.sha256
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-offline/report.json.sha256.license
+62af5bd1213a70b475d7d703fe1d7e07ba29b31d6291bf33f8c9a64e6fe2373d  docs/task-evidence/pipe-offline/run.py
+a4f3a3ecba9e4b0ca436c2e97e5eae24fd5b94e2ace0e80430c79c503ece3c89  docs/task-evidence/pipe-offline/test_reference.py
+3a03553ca75dec6b31063388a216f6669c4eedaca712e65b185565eefc97512c  docs/task-evidence/pipe-offline/verify.py
+ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415  worktree:.github/workflows/ci.yml
+af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04  worktree:CMakeLists.txt
+f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69  worktree:CONTRACTS.md
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  worktree:LICENSES/Apache-2.0.txt
+c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  worktree:REUSE.toml
+f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  worktree:api/include/audio_sdk/provider_v0.h
+a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  worktree:api/include/audio_sdk/session_v0.h
+e32610ecf0f3f611269ddebd009ff81ca09cc3b92206fe93c9a149b9960463b5  worktree:docs/provider-intake.md
+bca4373bc5d7165a2236ffdd97505b7bd274e76dad35a29c329c83543d0eadd5  worktree:schemas/provider-intake.schema.json
+db98cc92c32a5846b989322c4a0ef037bd2492cf344da66b585de2ce830c00fe  worktree:scripts/check_provider_intake.py
