@@ -26,7 +26,7 @@ REPORT_SCHEMA_ID = "audio-sdk/task-evidence-report/0.3"
 PROFILE = "voice"
 PROFILE_LABEL = "Voice"
 MODE = "feasibility"
-BASE_COMMIT = "b50134a300d1daf9cafdded23aa2e511d1cefda9"
+BASE_COMMIT = "b76f0788c22a613b60f11d2084f9dc979aaccb04"
 BRANCH = "swarm/SDK-YOURTTS"
 WRITE_SCOPE = "docs/task-evidence/yourtts/ only"
 TASK_PREFIX = "docs/task-evidence/yourtts/"
@@ -36,7 +36,13 @@ HERE = Path(__file__).resolve().parent
 WORKTREE = HERE.parents[2]
 
 
-def _find_audio_root() -> Path:
+def _find_audio_root() -> Path | None:
+    """Locate the optional workspace source root.
+
+    Returns None instead of raising so task-local scope fixtures and the
+    detached-checkout scope-regression command never depend on workspace
+    layout. Checks that genuinely need pinned source files fail closed.
+    """
     override = os.environ.get("AUDIOML_ROOT") or os.environ.get("SOURCE_ROOT")
     candidates = []
     if override:
@@ -47,7 +53,7 @@ def _find_audio_root() -> Path:
         board = candidate / "audio-benchmark-platform/plan/swarm/TASKS.json"
         if board.is_file() and (candidate / "reports").is_dir():
             return candidate.resolve()
-    raise RuntimeError("audio_root_not_found")
+    return None
 
 
 AUDIO_ROOT = _find_audio_root()
@@ -777,6 +783,10 @@ def build_contract() -> dict[str, Any]:
         "non_claims": list(NON_CLAIMS),
         "admission": admission_summary(),
         "absence_evidence": probe_absence(),
+        "scope_gate": {
+            k: ([dict(x) for x in v] if k == "regressions" else (list(v) if isinstance(v, tuple) else v))
+            for k, v in SCOPE_GATE.items()
+        },
     }
 
 
@@ -787,7 +797,7 @@ def validate_contract(contract: dict[str, Any]) -> None:
         "proposal_only", "required_interpreter", "board_file_pinned", "board_row_identity", "linked_rows",
         "source_pins", "boundary_pins", "profile_phrases", "required_artifacts", "exact_blockers",
         "release_gates", "voice_profile_rows", "quality_outcome_rows", "timing_rows", "required_results",
-        "scope", "boundary", "non_claims", "admission", "absence_evidence",
+        "scope", "boundary", "non_claims", "admission", "absence_evidence", "scope_gate",
     }
     if set(contract.keys()) != required:
         raise Reject("contract field set mismatch")
@@ -806,6 +816,16 @@ def validate_contract(contract: dict[str, Any]) -> None:
         raise Reject("admission summary not fail-closed")
     if not contract["absence_evidence"]["summary"]["all_probes_absent"]:
         raise Reject("absence probes present")
+    gate = contract["scope_gate"]
+    if tuple(gate["refs"]) != SCOPE_BASE_REFS or gate["task_prefix"] != TASK_PREFIX:
+        raise Reject("scope gate refs/prefix mismatch")
+    if gate["external_checker_claimed"] is not False:
+        raise Reject("external checker claim must be removed")
+    regressions = gate["regressions"]
+    if [x["test"] for x in regressions] != list(SCOPE_REGRESSION_TESTS):
+        raise Reject("scope regression coverage mismatch")
+    if [x["id"] for x in regressions] != ["SR-01", "SR-02", "SR-03"]:
+        raise Reject("scope regression ids mismatch")
 
 
 def build_report() -> dict[str, Any]:
@@ -844,6 +864,7 @@ def build_report() -> dict[str, Any]:
         "scope": contract["scope"],
         "boundary": contract["boundary"],
         "absence_evidence": contract["absence_evidence"],
+        "scope_gate": contract["scope_gate"],
         "admission": contract["admission"],
         "qualification": {
             "status": "not_qualified",
@@ -862,3 +883,92 @@ def build_report() -> dict[str, Any]:
 def canonical_report(report: dict[str, Any]) -> tuple[str, str]:
     text = canonical_text(report)
     return text, sha256(text.encode("utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# Task-local scope gate: newest merge base over origin/main then main.
+# All helpers are pure git operations on an explicit root, so the regression
+# fixtures run in temp repositories and never touch the owner's worktree.
+# ---------------------------------------------------------------------------
+
+SCOPE_BASE_REFS = ("origin/main", "main")
+SCOPE_REGRESSION_TESTS = (
+    "test_scope_base_newest_merge_base_and_out_of_scope_change",
+    "test_scope_base_falls_back_to_main",
+    "test_scope_base_unavailable_fails_closed",
+)
+SCOPE_GATE = {
+    "refs": SCOPE_BASE_REFS,
+    "task_prefix": TASK_PREFIX,
+    "working_tree_violation_code": "out_of_scope_change",
+    "base_violation_code": "base_out_of_scope_change",
+    "missing_base_code": "scope_base_unavailable",
+    "external_checker_claimed": False,
+    "stable_command": "PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 docs/task-evidence/yourtts/verify.py --scope-regressions",
+    "regressions": (
+        {
+            "id": "SR-01",
+            "test": SCOPE_REGRESSION_TESTS[0],
+            "fixture": "temp git repo: origin/main at base, newer sibling merge on main; commit outside TASK_PREFIX after base",
+            "expected_code": "base_out_of_scope_change:CONTRACTS.md",
+        },
+        {
+            "id": "SR-02",
+            "test": SCOPE_REGRESSION_TESTS[1],
+            "fixture": "temp git repo: origin/main absent, local main present at base",
+            "expected_code": "none",
+        },
+        {
+            "id": "SR-03",
+            "test": SCOPE_REGRESSION_TESTS[2],
+            "fixture": "temp git repo: both origin/main and main absent; outside-scope commit staged",
+            "expected_code": "scope_base_unavailable",
+        },
+    ),
+}
+
+
+def git_commit(worktree: Path, ref: str) -> str | None:
+    result = subprocess.run(
+        ["git", "-C", str(worktree), "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
+        capture_output=True, text=True,
+    )
+    sha = result.stdout.strip()
+    return sha if result.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def scope_base(worktree: Path, refs: tuple[str, ...] = SCOPE_BASE_REFS) -> str | None:
+    """Newest merge-base of HEAD with any available PR base ref."""
+    best: str | None = None
+    for ref in refs:
+        if git_commit(worktree, ref) is None:
+            continue
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "merge-base", "HEAD", ref],
+            capture_output=True, text=True,
+        )
+        base = result.stdout.strip()
+        if result.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", base):
+            continue
+        if best is None:
+            best = base
+        elif best != base and subprocess.run(
+            ["git", "-C", str(worktree), "merge-base", "--is-ancestor", best, base],
+            capture_output=True, text=True,
+        ).returncode == 0:
+            best = base
+    return best
+
+
+def scope_changed_paths(worktree: Path, base: str) -> list[str]:
+    result = subprocess.run(
+        ["git", "-C", str(worktree), "diff", "--name-only", "--no-renames", base, "--", "."],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise ValueError("git_scope_diff_failed:" + result.stderr.strip())
+    return [line for line in result.stdout.splitlines() if line]
+
+
+def scope_violations(paths: list[str] | tuple[str, ...], prefix: str = TASK_PREFIX) -> list[str]:
+    return [path for path in paths if path and not path.startswith(prefix)]

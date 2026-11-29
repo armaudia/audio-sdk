@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 > Decision: **DEFER**. Status: **incomplete**. Qualification: **not_qualified**.  
 > Profile: **Voice**. Proposal-only, task-local, deterministic, fail-closed.
+>
+> Base commit: `b76f0788c22a613b60f11d2084f9dc979aaccb04`; branch: `swarm/SDK-YOURTTS`.
 
 ## Why DEFER
 
@@ -75,6 +77,7 @@ Pinned Python: **3.12.16**. Environment: `PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSE
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 -m unittest -q docs.task-evidence.yourtts.test_reference
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 docs/task-evidence/yourtts/run.py all
 PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 docs/task-evidence/yourtts/verify.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 docs/task-evidence/yourtts/verify.py --scope-regressions
 ```
 
 `run.py all` performs 3 cold-start byte-identical regenerations and writes only
@@ -82,18 +85,44 @@ task-local files. `verify.py` is read-only (temp dir for cold-start checks) and
 enforces newest-merge-base branch-diff scope (`origin/main`→`main`, fail closed
 `scope_base_unavailable`) and `base_out_of_scope_change`.
 
+## Exact scope-regression fixtures
+
+The three regressions are named tests with self-contained temporary git
+repositories, not an external board checker. `plan/swarm/check.py` lives in a
+different repository and is **not** a claimed or required check here.
+
+| ID | Test | Fixture | Expected diagnostic |
+| --- | --- | --- | --- |
+| SR-01 | `test_scope_base_newest_merge_base_and_out_of_scope_change` | `origin/main` at base plus a newer sibling merge on local `main`; commit outside the task prefix | `base_out_of_scope_change:CONTRACTS.md`; sibling merge excluded from diff |
+| SR-02 | `test_scope_base_falls_back_to_main` | no `origin/main`, local `main` at base | base resolves to base; no violations |
+| SR-03 | `test_scope_base_unavailable_fails_closed` | neither ref present; outside-scope commit staged | `scope_base_unavailable` (stable even after further out-of-scope commits) |
+
+Stable command from a clean detached checkout (no board, source root or fixed
+workspace layout):
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 python3.12 docs/task-evidence/yourtts/verify.py --scope-regressions
+```
+
 ## Pinned digests
+
+The table below covers every task-local pinned file except `README.md` itself
+(a file cannot contain its own final digest). `SOURCES.sha256` pins `README.md`
+separately. The table is checked against live bytes by the unit tests.
 
 <!-- DIGEST_TABLE:START -->
 | Path | SHA-256 | Bytes |
 | --- | --- | ---: |
 | `LICENSES.md` | `039aaad7b4a9ef4097256440b178aa104abf72d40399b5455b2185e1c919e45e` | 501 |
-| `README.md` | `2b3f7fc69d3ac0d5ec34eb2817d38c1b6390697b28515b7ae9d0c8e5a4200161` | 4879 |
-| `contract.json` | `869267f8eca55048464e0fab271b3f1ffa598696cfd6f3953366892ef605ea32` | 24830 |
-| `reference.py` | `8a7c7180bd17ab0d08f2ef9d02fe08941b20eba9c145fe81ca0cc98b11da95d0` | 44925 |
-| `report.json` | `fddc7dd7a104a740c72762be560f9ae60ade4f07204a604f8815569d8c054149` | 25219 |
-| `report.json.sha256` | `6a0aace81094f2602e5c7654a6dfa1cc245bcd2f49c793447a80f18e5c22052a` | 78 |
-| `run.py` | `1218a432b301423011ddf5dbcd47dcf49d28f45748e3f9869eace7f5fa7d5afb` | 4346 |
-| `test_reference.py` | `dfba010a0f4e19114bae55b8a6ebe6d8c8ca9da3612323d9d7fc3dc3847d8c86` | 5812 |
-| `verify.py` | `5e9f1d868eaec611ca6a36e9b41270c73035ad0f27146c5b70df96be541859a1` | 13524 |
+| `SOURCES.sha256.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `contract.json` | `e410caf7840518efad095df8cb27eaf97b8fe4554751079630411da5dfb00baa` | 25848 |
+| `contract.json.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `reference.py` | `355973ea9c234b2a166c491770c9aa08d94a60754cb795fd1be98885cf23b6fb` | 49614 |
+| `report.json` | `75f1bf1dc398ff2f24b1c45e2b2eedfff145c6576963c586ba99cdd6e5a18884` | 26237 |
+| `report.json.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `report.json.sha256` | `d43736fa0739592eaf0c3550336b83fb4f267ae06461fd41fe556a1e75ca1a7b` | 78 |
+| `report.json.sha256.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `run.py` | `a6b6c377bfca84762b38a95ecbb536e082d6e10925061e7b6a116b912e9f442b` | 4643 |
+| `test_reference.py` | `ffdafaef31a92acd1afe13d439310bf37ed920b25daa154b1ac789543fa2941f` | 11342 |
+| `verify.py` | `c48a54bab397af6e900d306e0d2598c8f73344432bcb9b5f1277e277f1116cca` | 15502 |
 <!-- DIGEST_TABLE:END -->

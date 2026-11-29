@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,6 +18,81 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import reference  # noqa: E402
 import run  # noqa: E402
+import verify  # noqa: E402
+
+
+def _git(repo: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Evidence Test",
+         "-c", "user.email=test@example.invalid", *arguments],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise AssertionError("git " + " ".join(arguments) + ": " + result.stderr.strip())
+    return result.stdout.strip()
+
+
+def _scope_repo(root: Path, *, origin_main: bool, local_main: bool) -> tuple[Path, str]:
+    """Build an isolated git repo with a known base and a task-local branch."""
+    repo = root / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "checkout", "-q", "-b", "main")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "swarm/SDK-YOURTTS")
+    task_file = repo / reference.TASK_PREFIX / "notes.txt"
+    task_file.parent.mkdir(parents=True)
+    task_file.write_text("task-local evidence\n", encoding="ascii")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "task local")
+    if local_main:
+        _git(repo, "checkout", "-q", "main")
+        sibling = repo / "docs/task-evidence/sibling/README.md"
+        sibling.parent.mkdir(parents=True)
+        sibling.write_text("later sibling merge\n", encoding="ascii")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "sibling merge")
+        if origin_main:
+            _git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    _git(repo, "checkout", "-q", "swarm/SDK-YOURTTS")
+    return repo, base
+
+
+class ScopeGateTests(unittest.TestCase):
+    """Exact regression fixtures for newest-merge-base task-local scope."""
+
+    def test_scope_base_newest_merge_base_and_out_of_scope_change(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yourtts-scope-sr01-") as folder:
+            repo, base = _scope_repo(Path(folder), origin_main=True, local_main=True)
+            self.assertEqual(reference.scope_base(repo), base)
+            self.assertEqual(verify.scope_error_codes(repo), [])
+            out_of_scope = repo / "CONTRACTS.md"
+            out_of_scope.write_text("changed\n", encoding="ascii")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "out of scope")
+            self.assertEqual(verify.scope_error_codes(repo),
+                             ["base_out_of_scope_change:CONTRACTS.md"])
+            self.assertNotIn("docs/task-evidence/sibling/README.md",
+                             reference.scope_changed_paths(repo, base))
+
+    def test_scope_base_falls_back_to_main(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yourtts-scope-sr02-") as folder:
+            repo, base = _scope_repo(Path(folder), origin_main=False, local_main=True)
+            self.assertIsNone(reference.git_commit(repo, "origin/main"))
+            self.assertEqual(reference.scope_base(repo), base)
+            self.assertEqual(verify.scope_error_codes(repo), [])
+
+    def test_scope_base_unavailable_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="yourtts-scope-sr03-") as folder:
+            repo, _base = _scope_repo(Path(folder), origin_main=False, local_main=True)
+            _git(repo, "branch", "-D", "main")
+            self.assertIsNone(reference.scope_base(repo))
+            self.assertEqual(verify.scope_error_codes(repo), ["scope_base_unavailable"])
+            (repo / "README.md").write_text("outside\n", encoding="ascii")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "further out of scope")
+            self.assertEqual(verify.scope_error_codes(repo), ["scope_base_unavailable"])
 
 
 class YourTTSEvidenceTests(unittest.TestCase):
@@ -106,10 +184,40 @@ class YourTTSEvidenceTests(unittest.TestCase):
         self.assertIn("source:research/accent-conversion-20261101/README.md", data)
         self.assertIn(reference.TASK_PREFIX + "reference.py", data)
 
+    def test_readme_digest_table_matches_live_bytes(self):
+        text = (HERE / "README.md").read_text(encoding="utf-8")
+        block = text.split("<!-- DIGEST_TABLE:START -->", 1)[1].split("<!-- DIGEST_TABLE:END -->", 1)[0]
+        rows = re.findall(r"^\| `([^`]+)` \| `([0-9a-f]{64})` \| (\d+) \|$", block, re.MULTILINE)
+        expected_names = sorted(n for n in run.LOCAL_PIN_FILES if n != "README.md")
+        self.assertEqual([name for name, _, _ in rows], expected_names)
+        for name, digest, size in rows:
+            data = (HERE / name).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest, name)
+            self.assertEqual(len(data), int(size), name)
+
     def test_verify_passes(self):
         proc = subprocess.run([sys.executable, str(HERE / "verify.py")], cwd=reference.WORKTREE, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("PASS", proc.stdout)
+
+    def test_exact_base_and_scope_gate_recorded(self):
+        self.assertEqual(reference.BASE_COMMIT, "b76f0788c22a613b60f11d2084f9dc979aaccb04")
+        gate = reference.build_contract()["scope_gate"]
+        self.assertEqual(gate["refs"], ["origin/main", "main"])
+        self.assertFalse(gate["external_checker_claimed"])
+        self.assertEqual([x["test"] for x in gate["regressions"]], list(reference.SCOPE_REGRESSION_TESTS))
+        report = reference.build_report()
+        self.assertEqual(report["base_commit"], reference.BASE_COMMIT)
+        self.assertEqual(report["scope_gate"], gate)
+
+    def test_scope_regression_command_passes(self):
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "verify.py"), "--scope-regressions"],
+            cwd=HERE, capture_output=True, text=True,
+            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONHASHSEED="0"),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("scope_regressions=3/3", proc.stdout)
 
 
 if __name__ == "__main__":
