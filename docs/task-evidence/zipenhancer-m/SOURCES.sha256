@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
+# SPDX-License-Identifier: Apache-2.0
+# SHA-256 pins for SDK-ZIPENHANCER-M; worktree: paths are SDK-worktree-relative.
+# The mutable full plan/swarm/TASKS.json is intentionally not pinned or hashed.
+48f371b03303c4ccce9a2680da151e6b4c09aabca6c766e5f7d460c1b56828dd  docs/task-evidence/zipenhancer-m/LICENSES.md
+87dfb05361801486f150ab79ae78f857cfa7e7fb48ac89b560b6beddd487d46d  docs/task-evidence/zipenhancer-m/README.md
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/zipenhancer-m/SOURCES.sha256.license
+1aab2d418455cd28553e3b35dad509577ee413b9b32dde04472b0f52422eefe2  docs/task-evidence/zipenhancer-m/contract.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/zipenhancer-m/contract.json.license
+fcd5f9dec7e7e96acd2ebdb3c9966138f350bd248c63204490f5f22145a093e6  docs/task-evidence/zipenhancer-m/reference.py
+fa906f68edcb9d31fbbda9b68065dc1611a46663327f96e351ce361f17b72425  docs/task-evidence/zipenhancer-m/report.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/zipenhancer-m/report.json.license
+cb7a82cfdf99a24bb93b8ed591a5f02f54cc82ce0c632589ae5778965bf92f49  docs/task-evidence/zipenhancer-m/report.json.sha256
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/zipenhancer-m/report.json.sha256.license
+79a4e855d8430fc78eb5082768b9e280c3925051a1e91ba80aa52f9c502a7b6a  docs/task-evidence/zipenhancer-m/run.py
+b50063340d7eee4e62a061d9a608c3219bd47bca35cd38a6b4659d1c9e145198  docs/task-evidence/zipenhancer-m/test_reference.py
+f7aacf3385dfb6ff09dd12c8decc8515b5f02c8eb95779ca71d75b650f4cf270  docs/task-evidence/zipenhancer-m/verify.py
+ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415  worktree:.github/workflows/ci.yml
+af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04  worktree:CMakeLists.txt
+f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69  worktree:CONTRACTS.md
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  worktree:LICENSES/Apache-2.0.txt
+c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  worktree:REUSE.toml
+f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  worktree:api/include/audio_sdk/provider_v0.h
+a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  worktree:api/include/audio_sdk/session_v0.h
