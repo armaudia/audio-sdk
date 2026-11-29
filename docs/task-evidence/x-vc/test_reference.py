@@ -43,7 +43,7 @@ class TestXVCReference(unittest.TestCase):
         r = reference.build_report()
         b = r["upstream_blocker"]
         self.assertEqual(b["status"], "blocked_weights_and_runtime_absent")
-        self.assertEqual(b["source"]["status"], "present_pinned")
+        self.assertEqual(b["source"]["status"], "pin_declared_not_locally_verified")
         self.assertEqual(b["source"]["revision"], reference.SOURCE_REVISION)
         self.assertEqual(b["weights"]["status"], "absent")
         for k in ("x_vc_checkpoint", "glm_4_voice_tokenizer", "eres2net"):
@@ -135,13 +135,49 @@ class TestXVCReference(unittest.TestCase):
         self.assertFalse(b["ci_changed"])
         self.assertEqual(b["format"], {"channels": 1, "frame_samples": 160, "sample_format": "float32", "sample_rate_hz": 16000})
 
-    def test_source_probe_pinned(self) -> None:
+    def test_source_probe_is_layout_independent_provenance(self) -> None:
         s = reference.source_probe()
-        self.assertTrue(s["present"])
-        self.assertEqual(s["status"], "present_pinned")
+        self.assertFalse(s["present"])
+        self.assertEqual(s["status"], "pin_declared_not_locally_verified")
+        self.assertIsNone(s["path"])
+        self.assertIsNone(s["sha256"])
         self.assertEqual(s["revision"], reference.SOURCE_REVISION)
         self.assertEqual(s["license"], "MIT")
         self.assertEqual(s["file_count"], 82)
+
+    def test_no_workspace_layout_or_board_read_in_code(self) -> None:
+        needles = (
+            "WORKSPACE" + " =", "parents" + "[5]", "BOARD" + "_PATH",
+            "AUDIOML" + "_WORKSPACE", "Path.home" + "()",
+        )
+        for name in ("reference.py", "run.py", "verify.py", "test_reference.py"):
+            text = (HERE / name).read_text(encoding="utf-8")
+            for needle in needles:
+                self.assertNotIn(needle, text, (name, needle))
+
+    def test_sources_manifest_has_no_external_source_pins(self) -> None:
+        run.write_report()
+        payload = run.build_sources_bytes(run.REPORT_PATH.read_bytes(), run.SIDECAR_PATH.read_bytes())
+        text = payload.decode("utf-8")
+        self.assertNotIn("  source:", text)
+        self.assertNotIn("research/voice-conversion-eval-20261101", text)
+        self.assertNotIn("TASKS.json", text)
+
+    def test_report_bytes_identical_from_copied_package_directory(self) -> None:
+        expected = reference.report_bytes()
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "detached-x-vc"
+            target.mkdir()
+            for name in ("reference.py", "run.py"):
+                (target / name).write_bytes((HERE / name).read_bytes())
+            process = subprocess.run(
+                [sys.executable, str(target / "run.py"), "--stdout-report"],
+                cwd=str(target), capture_output=True,
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"},
+                check=False,
+            )
+            self.assertEqual(process.returncode, 0, process.stderr.decode("utf-8", "replace"))
+            self.assertEqual(process.stdout, expected)
 
     def test_weights_and_runtime_absent(self) -> None:
         w = reference.weights_probe()

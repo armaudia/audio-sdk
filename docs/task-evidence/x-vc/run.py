@@ -24,7 +24,6 @@ REPORT_PATH = HERE / "report.json"
 SIDECAR_PATH = HERE / "report.json.sha256"
 SOURCES_PATH = HERE / "SOURCES.sha256"
 CONTRACT_PATH = HERE / "contract.json"
-WORKSPACE = HERE.parents[5]
 SDK_ROOT = HERE.parents[2]
 
 MANIFEST_FILES = (
@@ -69,17 +68,10 @@ def _file_payload(name: str) -> bytes:
 
 def build_sources_bytes(report_payload: bytes, sidecar_payload: bytes) -> bytes:
     lines: List[str] = [
-        "# SHA-256 pins for SDK-X-VC; source: paths are workspace-relative, others SDK-worktree-relative.",
-        "# The mutable full plan/swarm/TASKS.json is deliberately not pinned; only the stable linked-row identity is projected.",
+        "# SHA-256 pins for SDK-X-VC; all pinned paths are SDK-worktree-relative or task-local.",
+        "# No audioml workspace root, mutable board file, host cache or external source tree is read or pinned.",
         "# No X-VC checkpoint, GLM-4-Voice-Tokenizer weight, ERes2Net weight, runtime or real corpus audio is pinned as an included artifact because none is present in this package.",
     ]
-    for path, digest in sorted(reference.SOURCE_PINS.items()):
-        target = WORKSPACE / path
-        if not target.is_file():
-            raise SystemExit("missing source pin target: " + path)
-        if sha256_file(target) != digest:
-            raise SystemExit("source pin changed: " + path)
-        lines.append(digest + "  source:" + path)
     for path, digest in sorted(reference.BOUNDARY_PINS.items()):
         target = SDK_ROOT / path
         if not target.is_file():
