@@ -28,8 +28,7 @@ def build() -> None:
     report_payload = reference.report_bytes()
     sidecar_payload = reference.sidecar_bytes(report_payload)
     sources_payload = reference.sources_bytes(report_payload, sidecar_payload)
-    report = reference.strict_loads(report_payload.decode("utf-8"))
-    contract_payload = reference.contract_bytes(report_payload, sidecar_payload, sources_payload, report)
+    contract_payload = reference.contract_bytes(report_payload, sidecar_payload, sources_payload)
     _write(REPORT, report_payload, "report.json")
     _write(SIDECAR, sidecar_payload, "report.json.sha256")
     _write(CONTRACT, contract_payload, "contract.json")
@@ -40,8 +39,7 @@ def check() -> None:
     report_payload = reference.report_bytes()
     sidecar_payload = reference.sidecar_bytes(report_payload)
     sources_payload = reference.sources_bytes(report_payload, sidecar_payload)
-    report = reference.strict_loads(report_payload.decode("utf-8"))
-    contract_payload = reference.contract_bytes(report_payload, sidecar_payload, sources_payload, report)
+    contract_payload = reference.contract_bytes(report_payload, sidecar_payload, sources_payload)
     for path, payload, name in [(REPORT, report_payload, "report.json"), (SIDECAR, sidecar_payload, "report.json.sha256"), (SOURCES, sources_payload, "SOURCES.sha256"), (CONTRACT, contract_payload, "contract.json")]:
         if not path.is_file() or path.read_bytes() != payload:
             raise SystemExit("stale:" + name)

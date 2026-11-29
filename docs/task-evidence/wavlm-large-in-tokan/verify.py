@@ -3,8 +3,9 @@
 """Read-only strict verifier for SDK-WAVLM-LARGE-IN-TOKAN evidence.
 
 Fails closed on stale pins/canonical artifacts, README digest mismatch, scope
-violations (newest merge-base origin/main->main), missing base, dirty diff-check,
-or any qualifying claim. Never writes.
+violations against the immutable pinned base, dirty diff-check, external pins,
+environment paths in canonical bytes, or any qualifying claim. Never writes;
+no workspace, home, cache, mutable board, or network state is consulted.
 """
 from __future__ import annotations
 
@@ -47,7 +48,14 @@ def check_json(errors: List[str]) -> Dict[str, Any]:
         fail("report_schema", errors)
     if contract.get("schema_id") != reference.SCHEMA_CONTRACT:
         fail("contract_schema", errors)
-    for k in ("task_id","title","component_id","repository","base_commit","branch","profile","decision","evidence_status","qualification_status","status","format","boundary","scope","gates","exact_blockers","negative_claims","board_link","source_reported","voice_profile"):
+    keys = (
+        "task_id", "title", "component_id", "repository", "base_commit", "branch", "profile",
+        "decision", "evidence_status", "qualification_status", "status", "format", "boundary",
+        "scope", "source_context", "boundary_pins", "board_link", "source_reported",
+        "voice_profile", "gates", "exact_blockers", "negative_claims", "upstream_blocker",
+        "reopen_condition", "repeatability",
+    )
+    for k in keys:
         if report.get(k) != contract.get(k):
             fail("report_contract_mismatch:" + k, errors)
     return {"report": report, "contract": contract}
@@ -57,6 +65,11 @@ def check_policy(report: Dict[str, Any], errors: List[str]) -> None:
     if report.get("decision") != "DEFER": fail("decision_not_defer", errors)
     if report.get("evidence_status") != "incomplete": fail("status_not_incomplete", errors)
     if report.get("qualification_status") != "not_qualified": fail("qualification_not_not_qualified", errors)
+    if report.get("base_commit") != reference.BASE_COMMIT: fail("base_commit_mismatch", errors)
+    if report.get("branch") != reference.BRANCH: fail("branch_mismatch", errors)
+    if report.get("profile") != reference.PROFILE: fail("profile_mismatch", errors)
+    if report.get("upstream_blocker") != reference.UPSTREAM_BLOCKER: fail("blocker_mismatch", errors)
+    if report.get("reopen_condition") != reference.REOPEN_CONDITION: fail("reopen_mismatch", errors)
     b = report.get("boundary", {})
     for k, v in b.items():
         if k == "format":
@@ -77,13 +90,25 @@ def check_policy(report: Dict[str, Any], errors: List[str]) -> None:
     blockers = report.get("exact_blockers", [])
     if len(blockers) < 6: fail("blocker_count", errors)
     ev = report.get("evidence_classes", {})
-    for k in ("real_audio","listening","device_timing","benchmark","real_model_output"):
+    for k in ("real_audio", "listening", "device_timing", "benchmark", "real_model_output"):
         if ev.get(k) is not False: fail("evidence_claimed:" + k, errors)
-    if report.get("source_reported", {}).get("qualifies") is not False:
-        fail("source_reported_qualifies", errors)
+    src = report.get("source_reported", {})
+    if src.get("qualifies") is not False: fail("source_reported_qualifies", errors)
+    if src.get("values_restated") is not False: fail("source_values_restated", errors)
+    ctx = report.get("source_context", {})
+    if ctx.get("bytes_probed") is not False or ctx.get("digests_stated") is not False:
+        fail("source_context_external_state", errors)
+    for row in ctx.get("referenced_paths", []):
+        if row.get("digest") is not None:
+            fail("source_digest_stated:" + str(row.get("path")), errors)
     absence = report.get("absence_summary", {})
     if absence.get("all_absent") is not True:
-        fail("absence_present:" + str(absence.get("present_ids")), errors)
+        fail("absence_not_declared", errors)
+    if "no filesystem" not in str(absence.get("basis", "")):
+        fail("absence_basis_not_environment_independent", errors)
+    for p in absence.get("probes", []):
+        if p.get("evaluated") is not False or "resolved" in p:
+            fail("absence_probe_evaluated:" + str(p.get("id")), errors)
     adverse = report.get("adverse", {})
     if adverse.get("all_rejected") is not True:
         fail("adverse_not_all_rejected", errors)
@@ -92,13 +117,12 @@ def check_policy(report: Dict[str, Any], errors: List[str]) -> None:
     board = report.get("board_link", {})
     if board.get("full_tasks_json_hashed") is not False:
         fail("mutable_board_hashed", errors)
+    repeat = report.get("repeatability", {})
+    if repeat.get("external_state_hashed") is not False or repeat.get("cold_start_checks") != 3:
+        fail("repeatability_declaration", errors)
 
 
 def check_pins(errors: List[str]) -> None:
-    for rel, digest in reference.SOURCE_PINS.items():
-        p = reference.resolve_source(rel)
-        if not p.is_file() or reference.sha256_file(p) != digest:
-            fail("source_pin_stale:" + rel, errors)
     for rel, digest in reference.BOUNDARY_PINS.items():
         p = reference.resolve_worktree(rel)
         if not p.is_file() or reference.sha256_file(p) != digest:
@@ -109,14 +133,17 @@ def check_canonical(errors: List[str]) -> None:
     report_payload = reference.report_bytes()
     sidecar_payload = reference.sidecar_bytes(report_payload)
     sources_payload = reference.sources_bytes(report_payload, sidecar_payload)
-    report = reference.strict_loads(report_payload.decode("utf-8"))
-    contract_payload = reference.contract_bytes(report_payload, sidecar_payload, sources_payload, report)
+    contract_payload = reference.contract_bytes(report_payload, sidecar_payload, sources_payload)
     for path, payload in ((REPORT, report_payload), (SIDECAR, sidecar_payload), (SOURCES, sources_payload), (CONTRACT, contract_payload)):
         if not path.is_file() or path.read_bytes() != payload:
             fail("noncanonical:" + path.name, errors)
     sidecar = SIDECAR.read_text(encoding="ascii").strip() if SIDECAR.is_file() else ""
     if sidecar != reference.sha256_bytes(report_payload) + "  report.json":
         fail("sidecar_mismatch", errors)
+    for path in (REPORT, CONTRACT, SOURCES):
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if "/Users/" in text or "/private/var/" in text:
+            fail("environment_path:" + path.name, errors)
 
 
 def check_sources(errors: List[str]) -> None:
@@ -125,6 +152,9 @@ def check_sources(errors: List[str]) -> None:
     except Exception as e:
         fail("sources_read:" + str(e), errors)
         return
+    allowed = dict(reference.BOUNDARY_PINS)
+    for name in reference.LOCAL_PIN_PATHS:
+        allowed[reference.TASK_PREFIX + name] = None
     seen = set()
     for line in text.splitlines():
         if not line or line.startswith("#"):
@@ -138,16 +168,18 @@ def check_sources(errors: List[str]) -> None:
         if key in seen:
             fail("sources_duplicate:" + key, errors)
         seen.add(key)
-        if key.startswith("source:"):
-            p = reference.resolve_source(key[len("source:"):])
-        elif key.startswith(reference.TASK_PREFIX):
-            p = reference.SDK_ROOT / key
-        else:
-            p = reference.SDK_ROOT / key
+        if key.startswith("source:") or key.startswith("/"):
+            fail("sources_external_key:" + key, errors)
+        if key not in allowed:
+            fail("sources_unknown_key:" + key, errors)
+            continue
+        p = reference.SDK_ROOT / key
         if not p.is_file():
             fail("sources_missing:" + key, errors)
         elif reference.sha256_file(p) != digest:
             fail("sources_stale:" + key, errors)
+    if seen != set(allowed):
+        fail("sources_key_set_mismatch:" + str(sorted(seen ^ set(allowed))), errors)
 
 
 def check_readme(errors: List[str]) -> None:
@@ -155,53 +187,67 @@ def check_readme(errors: List[str]) -> None:
         text = README.read_text(encoding="utf-8")
     except Exception as e:
         fail("readme_read:" + str(e), errors); return
-    for token in ("DEFER","incomplete","not_qualified","RG-01","RG-08","WavLM-Large","TokAN","base_out_of_scope_change","scope_base_unavailable",reference.TASK_ID,reference.BASE_COMMIT):
+    tokens = (
+        "DEFER", "incomplete", "not_qualified", "RG-01", "RG-08", "WavLM-Large", "TokAN",
+        reference.TASK_ID, reference.BASE_COMMIT, "environment-independent",
+        "no workspace probe", "pinned base", "base_out_of_scope_change", "scope_base_unavailable",
+        "no digests stated",
+    )
+    for token in tokens:
         if token not in text:
             fail("readme_missing_token:" + token, errors)
-    start = "<!-- digest-table: source -->"
-    end = "<!-- digest-table: end -->"
+
+    start = "<!-- source-paths: start -->"
+    end = "<!-- source-paths: end -->"
     boundary_start = "<!-- digest-table: boundary -->"
-    def parse_table(s, e, prefix=""):
-        if s not in text or e not in text:
-            fail("readme_table_missing:" + s, errors); return {}
-        block = text.split(s,1)[1].split(e,1)[0]
+    if start not in text or end not in text:
+        fail("readme_source_table_missing", errors)
+    else:
+        block = text.split(start, 1)[1].split(end, 1)[0]
+        rows = set()
+        for line in block.splitlines():
+            line = line.strip()
+            if not line.startswith("|") or line.startswith("| ---"):
+                continue
+            cols = [c.strip() for c in line.strip("|").split("|")]
+            if len(cols) != 1 or cols[0] == "Referenced path (no digest stated)":
+                continue
+            rows.add(cols[0].strip("`"))
+        if rows != set(reference.SOURCE_PATHS):
+            fail("readme_source_path_mismatch", errors)
+
+    if boundary_start not in text or end not in text:
+        fail("readme_table_missing:" + boundary_start, errors)
+    else:
+        block = text.split(boundary_start, 1)[1].split(end, 1)[0]
         rows = {}
         for line in block.splitlines():
-            line=line.strip()
+            line = line.strip()
             if not line.startswith("|") or line.startswith("| ---"):
                 continue
             cols = [c.strip() for c in line.strip("|").split("|")]
             if len(cols) != 2 or cols[0] == "Key":
                 continue
-            key = cols[0].strip("`")
-            rows[prefix + key if prefix and not key.startswith(prefix) else key] = cols[1].strip("`")
-        return rows
-    src_rows = parse_table(start, end)
-    bnd_rows = parse_table(boundary_start, end)
-    expected_src = {"source:" + k: v for k, v in reference.SOURCE_PINS.items()}
-    expected_bnd = dict(reference.BOUNDARY_PINS)
-    if src_rows != expected_src:
-        fail("readme_source_digest_mismatch", errors)
-    if bnd_rows != expected_bnd:
-        fail("readme_boundary_digest_mismatch", errors)
+            rows[cols[0].strip("`")] = cols[1].strip("`")
+        if rows != dict(reference.BOUNDARY_PINS):
+            fail("readme_boundary_digest_mismatch", errors)
 
 
 def check_files(errors: List[str]) -> None:
-    expected = {"README.md","LICENSES.md","SOURCES.sha256","SOURCES.sha256.license","contract.json","contract.json.license","reference.py","report.json","report.json.license","report.json.sha256","report.json.sha256.license","run.py","test_reference.py","verify.py"}
+    expected = {"README.md", "LICENSES.md", "SOURCES.sha256", "SOURCES.sha256.license", "contract.json", "contract.json.license", "reference.py", "report.json", "report.json.license", "report.json.sha256", "report.json.sha256.license", "run.py", "test_reference.py", "verify.py"}
     actual = {p.name for p in HERE.iterdir() if p.is_file()}
     if actual != expected:
         fail("unexpected_files:" + str(sorted(actual ^ expected)), errors)
     for p in HERE.rglob("*"):
         if p.is_dir() and p.name == "__pycache__":
             fail("pycache:" + p.relative_to(HERE).as_posix(), errors)
-        if p.is_file() and p.suffix in {".pyc",".pyo"}:
+        if p.is_file() and p.suffix in {".pyc", ".pyo"}:
             fail("compiled:" + p.relative_to(HERE).as_posix(), errors)
     for p in HERE.glob("*.py"):
         head = "\n".join(p.read_text(encoding="utf-8").splitlines()[:4])
         if reference.SPDX_LICENSE not in head or reference.SPDX_COPYRIGHT not in head:
             fail("missing_spdx:" + p.name, errors)
-    readme = README.read_text(encoding="utf-8")
-    if "<!-- SPDX-" + "License-Identifier: Apache-2.0 -->" not in readme:
+    if "<!-- SPDX-" + "License-Identifier: Apache-2.0 -->" not in README.read_text(encoding="utf-8"):
         fail("readme_spdx", errors)
     reuse = REUSE.read_text(encoding="utf-8")
     if 'docs/**' not in reuse or 'SPDX-License-Identifier = "Apache-2.0"' not in reuse:
@@ -227,9 +273,9 @@ def check_scope(errors: List[str]) -> None:
 
 
 def check_diff_check(errors: List[str]) -> None:
-    r = subprocess.run(["git","-C",str(SDK_ROOT),"diff","--check"], capture_output=True, text=True, check=False)
+    r = subprocess.run(["git", "-C", str(SDK_ROOT), "diff", "--check"], capture_output=True, text=True, check=False)
     if r.returncode != 0 or r.stdout.strip() or r.stderr.strip():
-        fail("git_diff_check_failed:" + (r.stdout+r.stderr).strip(), errors)
+        fail("git_diff_check_failed:" + (r.stdout + r.stderr).strip(), errors)
 
 
 def check_repeatability(errors: List[str]) -> None:

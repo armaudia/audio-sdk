@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import reference
 
@@ -31,10 +32,15 @@ class TestReference(unittest.TestCase):
         self.assertEqual(report["decision"], "DEFER")
         self.assertEqual(report["evidence_status"], "incomplete")
         self.assertEqual(report["qualification_status"], "not_qualified")
+        self.assertEqual(report["base_commit"], reference.BASE_COMMIT)
+        self.assertEqual(report["branch"], reference.BRANCH)
+        self.assertEqual(report["profile"], "voice")
         self.assertEqual(len(report["gates"]), 8)
         self.assertTrue(all(g["status"] == "blocked" and g["qualifies"] is False for g in report["gates"]))
-        self.assertGreaterEqual(len(report["exact_blockers"]), 6)
+        self.assertEqual(len(report["exact_blockers"]), 8)
         self.assertFalse(report["source_reported"]["qualifies"])
+        self.assertTrue(report["upstream_blocker"])
+        self.assertTrue(report["reopen_condition"])
 
     def test_boundary_scope_no_claims(self) -> None:
         report = reference.build_report()
@@ -50,14 +56,22 @@ class TestReference(unittest.TestCase):
             self.assertFalse(v, k)
         self.assertFalse(report["evidence_classes"]["real_model_output"])
 
-    def test_absence_and_adverse(self) -> None:
+    def test_absence_summary_has_no_environment_probe(self) -> None:
         report = reference.build_report()
-        self.assertTrue(report["absence_summary"]["all_absent"])
-        adverse = report["adverse"]
-        self.assertTrue(adverse["all_rejected"])
-        self.assertIsNone(adverse["metrics"])
-        self.assertGreaterEqual(len(adverse["manifest_cases"]), 10)
-        self.assertGreaterEqual(len(adverse["json_cases"]), 3)
+        absence = report["absence_summary"]
+        self.assertTrue(absence["all_absent"])
+        self.assertIn("no filesystem", absence["basis"])
+        for probe in absence["probes"]:
+            self.assertFalse(probe["evaluated"])
+            self.assertNotIn("resolved", probe)
+
+    def test_source_context_states_no_digests(self) -> None:
+        ctx = reference.source_context()
+        self.assertFalse(ctx["bytes_probed"])
+        self.assertFalse(ctx["digests_stated"])
+        self.assertEqual(len(ctx["referenced_paths"]), 7)
+        for row in ctx["referenced_paths"]:
+            self.assertIsNone(row["digest"])
 
     def test_strict_json_rejects_bad_inputs(self) -> None:
         with self.assertRaises(Exception):
@@ -67,11 +81,25 @@ class TestReference(unittest.TestCase):
         with self.assertRaises(Exception):
             reference.strict_loads('[1.5]')
 
-    def test_canonical_bytes_stable(self) -> None:
+    def test_canonical_bytes_stable_and_path_free(self) -> None:
         a = reference.report_bytes()
         b = reference.report_bytes()
         self.assertEqual(a, b)
         self.assertTrue(a.endswith(b"\n"))
+        text = a.decode("utf-8")
+        self.assertNotIn("/Users/", text)
+        self.assertNotIn("/private/var/", text)
+        self.assertNotIn(str(reference.SDK_ROOT), text)
+        self.assertNotIn("c879e7ecbb2ced842e051b70dd9a90420656a3b3c0565790beca4496429297ec", text)
+
+    def test_sources_manifest_has_only_checkout_keys(self) -> None:
+        payload = reference.sources_bytes(reference.report_bytes(), reference.sidecar_bytes(reference.report_bytes()))
+        text = payload.decode("utf-8")
+        self.assertNotIn("  source:", text)
+        keys = [line.split("  ", 1)[1] for line in text.splitlines() if line and not line.startswith("#")]
+        self.assertTrue(all(not k.startswith("/") for k in keys))
+        expected = set(reference.BOUNDARY_PINS) | {reference.TASK_PREFIX + n for n in reference.LOCAL_PIN_PATHS}
+        self.assertEqual(set(keys), expected)
 
     def test_board_link_stable_identity_only(self) -> None:
         link = reference.board_link()
@@ -79,11 +107,11 @@ class TestReference(unittest.TestCase):
         self.assertEqual(link["stable_row"]["id"], reference.TASK_ID)
         self.assertEqual(link["stable_sha256"], reference.sha256_bytes(reference.canonical_bytes(reference.BOARD_STABLE_ROW).rstrip(b"\n")))
 
-    def test_source_and_boundary_pins(self) -> None:
-        for rel, digest in reference.SOURCE_PINS.items():
-            self.assertEqual(reference.sha256_file(reference.resolve_source(rel)), digest, rel)
-        for rel, digest in reference.BOUNDARY_PINS.items():
-            self.assertEqual(reference.sha256_file(reference.resolve_worktree(rel)), digest, rel)
+    def test_manifest_validation_never_probes_filesystem(self) -> None:
+        with mock.patch.object(Path, "exists", side_effect=AssertionError("filesystem probe")):
+            with self.assertRaises(reference.ReferenceError) as ctx:
+                reference.validate_caller_manifest(reference.valid_manifest())
+        self.assertIn("manifest:assets_absent_or_unpinned_runtime", str(ctx.exception))
 
 
 class TestScopeRegression(unittest.TestCase):
@@ -97,50 +125,27 @@ class TestScopeRegression(unittest.TestCase):
         _commit(repo, "README.md", "base\n", "base")
         return repo
 
-    def test_newest_merge_base_origin_main(self) -> None:
-        repo = self._init_repo()
-        cur = _git(repo, "branch", "--show-current")
-        if cur != "main":
-            _git(repo, "branch", "-m", cur, "main")
-        base0 = _git(repo, "rev-parse", "HEAD")
-        _git(repo, "checkout", "-b", "feature")
-        _commit(repo, "docs/task-evidence/wavlm-large-in-tokan/x.txt", "x\n", "feat")
-        _git(repo, "checkout", "main")
-        _commit(repo, "main.txt", "main\n", "main advance")
-        main_tip = _git(repo, "rev-parse", "HEAD")
-        _git(repo, "checkout", "-b", "origin_tip", base0)
-        _commit(repo, "o.txt", "o\n", "origin advance")
-        origin_tip = _git(repo, "rev-parse", "HEAD")
-        _git(repo, "update-ref", "refs/remotes/origin/main", origin_tip)
-        _git(repo, "branch", "-f", "main", main_tip)
-        _git(repo, "checkout", "feature")
-        _git(repo, "merge", "-q", "--no-edit", "origin_tip")
-        # merge-base(feature, origin/main)=origin_tip newer than merge-base(feature, main)=base0
-        base = reference.scope_base(repo, ("origin/main", "main"))
-        self.assertEqual(base, origin_tip)
+    def test_default_scope_base_is_pinned_commit(self) -> None:
+        self.assertEqual(reference.scope_base(reference.SDK_ROOT), reference.BASE_COMMIT)
 
-    def test_fallback_to_main(self) -> None:
+    def test_pinned_base_scope_and_out_of_scope_failure(self) -> None:
         repo = self._init_repo()
-        cur = _git(repo, "branch", "--show-current")
-        if cur != "main":
-            _git(repo, "branch", "-m", cur, "main")
         base = _git(repo, "rev-parse", "HEAD")
-        _git(repo, "checkout", "-b", "feature")
+        _git(repo, "checkout", "-q", "-b", "feature")
         _commit(repo, "docs/task-evidence/wavlm-large-in-tokan/x.txt", "x\n", "feat")
-        self.assertEqual(reference.scope_base(repo, ("origin/main", "main")), base)
-
-    def test_out_of_scope_and_missing_base_fail_closed(self) -> None:
-        repo = self._init_repo()
-        cur = _git(repo, "branch", "--show-current")
-        if cur != "main":
-            _git(repo, "branch", "-m", cur, "main")
-        base = _git(repo, "rev-parse", "HEAD")
-        _git(repo, "checkout", "-b", "feature")
-        _commit(repo, "docs/task-evidence/wavlm-large-in-tokan/x.txt", "x\n", "feat")
+        self.assertEqual(reference.scope_base(repo, base), base)
+        self.assertEqual(reference.scope_changed_paths(repo, base), ["docs/task-evidence/wavlm-large-in-tokan/x.txt"])
         _commit(repo, "README.md", "bad\n", "oos")
         changed = reference.scope_changed_paths(repo, base)
         self.assertIn("README.md", reference.scope_violations(changed))
-        self.assertIsNone(reference.scope_base(repo, ("origin/missing", "missing")))
+
+    def test_missing_and_non_ancestor_base_fail_closed(self) -> None:
+        repo = self._init_repo()
+        base = _git(repo, "rev-parse", "HEAD")
+        self.assertIsNone(reference.scope_base(repo, "refs/remotes/origin/missing"))
+        _git(repo, "checkout", "-q", "--orphan", "orphan")
+        _commit(repo, "orphan.txt", "o\n", "orphan")
+        self.assertIsNone(reference.scope_base(repo, base))
 
 
 if __name__ == "__main__":
