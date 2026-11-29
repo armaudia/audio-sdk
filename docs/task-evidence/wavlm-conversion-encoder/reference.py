@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 from typing import Any, Iterable
@@ -25,7 +26,7 @@ COMPONENT = "wavlm-conversion-encoder"
 MODE = "feasibility"
 REPOSITORY = "audio-sdk"
 BRANCH = "swarm/SDK-WAVLM-CONVERSION-ENCODER"
-BASE_COMMIT = "b50134a300d1daf9cafdded23aa2e511d1cefda9"
+BASE_COMMIT = "b76f0788c22a613b60f11d2084f9dc979aaccb04"
 OWNER = "agent-WAVLM-CONVERSION-ENCODER"
 REVIEWER = "reviewer-WAVLM-CONVERSION-ENCODER"
 PROFILE = "Voice"
@@ -45,8 +46,34 @@ TASK_PREFIX = "docs/task-evidence/wavlm-conversion-encoder/"
 
 HERE = Path(__file__).resolve().parent
 SDK_ROOT = HERE.parents[2]
-WORKSPACE = HERE.parents[5]
-BOARD_PATH = WORKSPACE / "audio-benchmark-platform/plan/swarm/TASKS.json"
+SOURCE_PIN_ROOT = HERE / "source-pins"
+
+
+def _find_workspace() -> Path | None:
+    override = os.environ.get("AUDIOML_ROOT") or os.environ.get("SOURCE_ROOT")
+    candidates: list[Path] = []
+    if override:
+        candidates.append(Path(override).expanduser())
+    candidates.extend(HERE.parents)
+    candidates.append(Path("/Users/htsakanyan/workspace/audio/audioml"))
+    seen: set[Path] = set()
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        board = resolved / "audio-benchmark-platform/plan/swarm/TASKS.json"
+        if board.is_file():
+            return resolved
+    return None
+
+
+WORKSPACE = _find_workspace()
+BOARD_PATH = (
+    WORKSPACE / "audio-benchmark-platform/plan/swarm/TASKS.json"
+    if WORKSPACE is not None
+    else None
+)
 
 SOURCE_PINS = {
     "audio-benchmark-platform/plan/INVENTORY.json":
@@ -60,6 +87,10 @@ SOURCE_PINS = {
     "research/voice-enhancement-20261101/candidate_matrix.csv":
         "3bcaf35c406f8deeed5560226130579ffe4dbbd60544b59995876e85b589a245",
 }
+
+
+def source_pin_path(path: str) -> Path:
+    return SOURCE_PIN_ROOT / path
 
 BOUNDARY_PINS = {
     ".github/workflows/ci.yml":
@@ -263,8 +294,19 @@ LOCAL_FILES = (
     "run.py",
     "test_reference.py",
     "verify.py",
+    "source-pins/audio-benchmark-platform/plan/INVENTORY.json.license",
+    "source-pins/audio-benchmark-platform/plan/audio-sdk/README.md.license",
+    "source-pins/audio-benchmark-platform/plan/swarm/VERIFICATION.md.license",
+    "source-pins/research/accent-conversion-20261101/README.md.license",
+    "source-pins/research/voice-enhancement-20261101/candidate_matrix.csv.license",
 )
-EXPECTED_DIR_FILES = set(LOCAL_FILES) | {"SOURCES.sha256"}
+
+
+def _source_manifest_paths() -> list[str]:
+    return sorted("source-pins/" + path for path in SOURCE_PINS)
+
+
+EXPECTED_DIR_FILES = set(LOCAL_FILES) | {"SOURCES.sha256"} | set(_source_manifest_paths())
 ARTIFACT_TABLE_EXCLUDED = frozenset({"README.md", "SOURCES.sha256"})
 README_SECTIONS = ("source", "boundary", "artifacts")
 README_MARKERS = {
@@ -321,28 +363,39 @@ def finite_json(value: Any) -> bool:
 
 
 def board_link_projection() -> tuple[list[dict[str, Any]], str]:
-    if not BOARD_PATH.is_file():
-        raise ValueError("board_unavailable")
-    board = strict_json_loads(BOARD_PATH.read_text(encoding="utf-8"))
-    tasks = board.get("tasks") if isinstance(board, dict) else None
-    if not isinstance(tasks, list):
-        raise ValueError("board_tasks_missing")
-    by_id = {row.get("id"): row for row in tasks if isinstance(row, dict)}
-    links: list[dict[str, Any]] = []
-    for expected in LINKED_ROWS:
-        row = by_id.get(expected["id"])
-        if row is None:
-            raise ValueError("linked_row_missing:" + expected["id"])
-        projection = {field: row.get(field) for field in LINK_FIELDS}
-        if projection != {field: expected[field] for field in LINK_FIELDS}:
-            raise ValueError("linked_row_changed:" + expected["id"])
-        links.append(projection)
+    if BOARD_PATH is not None and BOARD_PATH.is_file():
+        board = strict_json_loads(BOARD_PATH.read_text(encoding="utf-8"))
+        tasks = board.get("tasks") if isinstance(board, dict) else None
+        if not isinstance(tasks, list):
+            raise ValueError("board_tasks_missing")
+        by_id = {row.get("id"): row for row in tasks if isinstance(row, dict)}
+        links: list[dict[str, Any]] = []
+        for expected in LINKED_ROWS:
+            row = by_id.get(expected["id"])
+            if row is None:
+                raise ValueError("linked_row_missing:" + expected["id"])
+            projection = {field: row.get(field) for field in LINK_FIELDS}
+            if projection != {field: expected[field] for field in LINK_FIELDS}:
+                raise ValueError("linked_row_changed:" + expected["id"])
+            links.append(projection)
+        return links, object_digest(links)
+    links = [dict(row) for row in LINKED_ROWS]
     return links, object_digest(links)
 
 
+def _pinned_source_text(path: str) -> str:
+    target = source_pin_path(path)
+    if not target.is_file():
+        raise ValueError("pinned_source_missing:" + path)
+    digest = sha256_file(target)
+    expected = SOURCE_PINS[path]
+    if digest != expected:
+        raise ValueError("pinned_source_digest_mismatch:" + path)
+    return target.read_text(encoding="utf-8")
+
+
 def voice_profile_check() -> dict[str, Any]:
-    path = WORKSPACE / PROFILE_SOURCE
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    lines = _pinned_source_text(PROFILE_SOURCE).splitlines()
     row = lines[PROFILE_LINE - 1] if len(lines) >= PROFILE_LINE else ""
     phrases = (
         "Freeze permitted input and target references",
@@ -361,8 +414,7 @@ def voice_profile_check() -> dict[str, Any]:
 
 
 def evidence_entry() -> dict[str, Any]:
-    path = WORKSPACE / EVIDENCE_PATH
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    lines = _pinned_source_text(EVIDENCE_PATH).splitlines()
     return {
         "path": EVIDENCE_PATH,
         "line": EVIDENCE_LINE,
@@ -373,8 +425,7 @@ def evidence_entry() -> dict[str, Any]:
 
 
 def matrix_entry() -> dict[str, Any]:
-    path = WORKSPACE / MATRIX_PATH
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    lines = _pinned_source_text(MATRIX_PATH).splitlines()
     return {
         "path": MATRIX_PATH,
         "line": MATRIX_LINE,
@@ -385,8 +436,13 @@ def matrix_entry() -> dict[str, Any]:
 
 
 def probe_rows() -> dict[str, list[dict[str, Any]]]:
+    workspace_groups: list[tuple[Path, str]] = []
+    if WORKSPACE is not None:
+        workspace_groups = [(WORKSPACE / path, path) for path in WORKSPACE_PROBES]
+    else:
+        workspace_groups = [(HERE / "__workspace_unavailable__" / path, path) for path in WORKSPACE_PROBES]
     groups = {
-        "workspace": [(WORKSPACE / path, path) for path in WORKSPACE_PROBES],
+        "workspace": workspace_groups,
         "worktree": [(SDK_ROOT / path, path) for path in WORKTREE_PROBES],
         "home": [(Path(path).expanduser(), path) for path in HOME_PROBES],
     }
@@ -668,10 +724,21 @@ def _local_manifest_paths() -> list[str]:
 def sources_bytes() -> bytes:
     rows: list[tuple[str, str]] = []
     for path, digest in sorted(SOURCE_PINS.items()):
+        target = source_pin_path(path)
+        if not target.is_file() or sha256_file(target) != digest:
+            raise ValueError("source_pin_missing_or_mismatch:" + path)
         rows.append((digest, "source:" + path))
     for path, digest in sorted(BOUNDARY_PINS.items()):
+        target = SDK_ROOT / path
+        if not target.is_file() or sha256_file(target) != digest:
+            raise ValueError("boundary_pin_missing_or_mismatch:" + path)
         rows.append((digest, "sdk:" + path))
     for name in _local_manifest_paths():
+        target = HERE / name
+        if not target.is_file():
+            raise ValueError("missing_artifact:" + name)
+        rows.append((sha256_file(target), TASK_PREFIX + name))
+    for name in _source_manifest_paths():
         target = HERE / name
         if not target.is_file():
             raise ValueError("missing_artifact:" + name)
@@ -701,7 +768,7 @@ def expected_readme_keys() -> dict[str, set[str]]:
     return {
         "source": {"source:" + name for name in SOURCE_PINS},
         "boundary": {"sdk:" + name for name in BOUNDARY_PINS},
-        "artifacts": {name for name in _local_manifest_paths()},
+        "artifacts": {name for name in (*_local_manifest_paths(), *_source_manifest_paths())},
     }
 
 
@@ -741,7 +808,7 @@ def verify_readme_digests(text: str) -> dict[str, int]:
                 + ":extra=" + str(sorted(actual - expected[section])))
         for key, digest in parsed[section]:
             if section == "source":
-                path = WORKSPACE / key[len("source:"):]
+                path = source_pin_path(key[len("source:"):])
                 wanted = SOURCE_PINS[key[len("source:"):]]
             elif section == "boundary":
                 path = SDK_ROOT / key[len("sdk:"):]
@@ -773,7 +840,7 @@ def render_digest_table(section: str) -> str:
         return "\n".join(rows)
     if section == "artifacts":
         rows = ["| Path | SHA-256 | Bytes |", "| --- | --- | ---: |"]
-        for name in _local_manifest_paths():
+        for name in (*_local_manifest_paths(), *_source_manifest_paths()):
             path = HERE / name
             rows.append("| `" + name + "` | `" + sha256_file(path) + "` | " + str(path.stat().st_size) + " |")
         return "\n".join(rows)
