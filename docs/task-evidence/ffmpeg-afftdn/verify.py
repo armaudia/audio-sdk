@@ -1,314 +1,264 @@
 # SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only verification of the task-local FFmpeg-afftdn evidence package.
+"""Strict read-only verifier for SDK-FFMPEG-AFFTDN DEFER evidence.
 
-Usage::
-
-    PYTHONDONTWRITEBYTECODE=1 python3 verify.py
-
-Checks exact source pins, strict JSON, local artifact pins, contract and
-adapter/provider disposition, three cold-start repeats of every CLI mode,
-byte-identical report regeneration, SPDX/licensing controls, minimum test
-count and write-scope containment.  Missing or changed evidence is a hard
-failure.
+This verifier works from a clean detached checkout of the package and does not
+depend on workspace layout. It validates canonical bytes, pins, stable
+board-link identity, blocked gates, exact blockers, licensing controls, and
+task-local scope. It never writes package evidence files.
 """
 
 from __future__ import annotations
 
-import json
-import math
+import hashlib
 import os
-from pathlib import Path
-import re
 import subprocess
 import sys
-from typing import Any
+from pathlib import Path
+from typing import Any, Dict, List
 
-import fixture
-import reference
-import run as cli
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import reference  # noqa: E402
 
-TASK = Path(__file__).resolve().parent
-WORKTREE = TASK.parents[2]
-TASK_PREFIX = TASK.relative_to(WORKTREE).as_posix()
-SPDX_TAG = "SPDX" "-License-Identifier:"
-SPDX_COPY = "SPDX" "-FileCopyrightText:"
-LIC_ID = "Apache" "-2.0"
+REPORT = HERE / "report.json"
+SIDECAR = HERE / "report.json.sha256"
+PIN_MANIFEST = HERE / "SOURCES.sha256"
+CONTRACT = HERE / "contract.json"
 
-CONTRACT_KEYS = {
-    "SPDX" "-FileCopyrightText", "SPDX" "-License-Identifier", "schema_id", "task",
-    "component", "base_commit", "branch", "profile", "status", "qualification",
-    "public_surface", "scope", "source_pins", "boundary_pins", "mutable_provenance",
-    "artifact_pins", "reproduction", "release_gates",
+REQUIRED_REPORT_KEYS = {
+    "schema_id", "task", "title", "component", "repository", "base_commit",
+    "branch", "profile", "status", "evidence_status", "qualification_status",
+    "decision", "defer_before", "no_missing_result_qualifies_candidate",
+    "qualification", "boundary", "format", "boundary_pins", "board_link_fields",
+    "board_links", "board_link_projection_sha256", "board_mutable_fields_excluded",
+    "historical_binary", "pr90_review", "exact_blockers", "gates",
+    "remaining_gates", "acceptance_profile", "negative_claims", "reopen_condition",
 }
-ADAPTER_KEYS = {
-    "SPDX" "-FileCopyrightText", "SPDX" "-License-Identifier", "protocol_version",
-    "identity", "boundary_identity", "input_kind", "output_kinds", "tasks", "modes",
-    "configuration", "entrypoint", "supported_formats", "asset_readiness",
-    "registration", "processor_exposure", "real_runtime_used",
-    "numeric_parity_with_ffmpeg", "status", "decision",
+GATE_IDS = [f"RG-0{i}" for i in range(1, 9)]
+BLOCKER_IDS = [f"BLK-0{i}" for i in range(1, 6)]
+PROHIBITED_SUFFIXES = {
+    ".wav", ".flac", ".mp3", ".ogg", ".opus", ".onnx", ".pt", ".pth", ".ckpt",
+    ".safetensors", ".bin", ".so", ".dylib", ".a", ".o", ".zip", ".tar", ".gz",
 }
-PROVIDER_KEYS = {
-    "SPDX" "-FileCopyrightText", "SPDX" "-License-Identifier", "schema_id", "identity",
-    "component", "task", "status", "qualification_status", "decision", "registered",
-    "default_enabled", "opt_in_required", "processor_exposure",
-    "c_abi_or_sdk_default_change", "shared_cmakelists_change",
-    "descriptor_registry_change", "installed_v0_behavior_change", "audio_path",
-    "boundary", "real_runtime", "wheel_or_licensed_asset", "ffmpeg_binary_available",
-    "numeric_ffmpeg_parity_claimed", "note",
-}
+LICENSE_SIDECARS = (
+    "SOURCES.sha256.license",
+    "contract.json.license",
+    "report.json.license",
+    "report.json.sha256.license",
+)
 
 
-def fail(message: str) -> None:
-    print("verify: FAIL " + message, file=sys.stderr)
-    raise SystemExit(1)
+def fail(errors: List[str], msg: str) -> None:
+    errors.append(msg)
 
 
-def strict_json(path: Path) -> dict[str, Any]:
-    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in items:
-            if key in result:
-                fail("duplicate JSON key in " + path.name + ": " + key)
-            result[key] = value
-        return result
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
-    def constant(token: str) -> None:
-        fail("nonfinite JSON constant in " + path.name + ": " + token)
 
+def check_file_set(errors: List[str]) -> None:
+    actual = sorted(p.name for p in HERE.iterdir() if p.is_file())
+    expected = sorted(reference.EXPECTED_FILES)
+    if actual != expected:
+        fail(errors, f"unexpected package file set missing={sorted(set(expected)-set(actual))} extra={sorted(set(actual)-set(expected))}")
+    for p in sorted(HERE.iterdir()):
+        if p.is_file() and p.suffix.lower() in PROHIBITED_SUFFIXES:
+            fail(errors, f"prohibited binary/artifact file present: {p.name}")
+
+
+def check_pins(errors: List[str]) -> int:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"),
-                           object_pairs_hook=pairs, parse_constant=constant)
-    except (OSError, json.JSONDecodeError) as error:
-        fail("cannot parse " + path.name + ": " + str(error))
-    if not isinstance(value, dict):
-        fail("JSON root is not an object: " + path.name)
-    check_finite(value, path.name)
-    return value
-
-
-def check_finite(value: Any, where: str) -> None:
-    if isinstance(value, float) and not math.isfinite(value):
-        fail("nonfinite number at " + where)
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            check_finite(item, where + "." + key)
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            check_finite(item, where + "[" + str(index) + "]")
-
-
-def check_pins() -> None:
-    for name, expected in fixture.SOURCE_PINS.items():
-        path = fixture.resolve_pin_path(name)
+        text = PIN_MANIFEST.read_text(encoding="utf-8")
+    except OSError as e:
+        fail(errors, f"pin manifest unreadable: {e}")
+        return 0
+    try:
+        pins = reference.parse_pin_lines(text)
+    except ValueError as e:
+        fail(errors, f"strict pin rejection: {e}")
+        return 0
+    if PIN_MANIFEST.read_bytes() != reference.sources_bytes():
+        fail(errors, "SOURCES.sha256 is not deterministic generated bytes")
+    for digest, raw in pins:
+        path = reference.worktree_path_from_pin(raw)
         if not path.is_file():
-            fail("missing pinned source: " + name)
-        actual = fixture.sha256_file(path)
-        if actual != expected:
-            fail("pinned source changed: " + name + " " + actual + " != " + expected)
-    print("verify: %d external source pins exact" % len(fixture.SOURCE_PINS))
+            fail(errors, f"pinned file missing: {raw}")
+            continue
+        if sha256(path.read_bytes()) != digest:
+            fail(errors, f"pinned bytes changed: {raw}")
+    if any("TASKS.json" in raw for _, raw in pins):
+        fail(errors, "mutable full TASKS.json must not be pinned")
+    return len(pins)
 
 
-def check_local_manifest() -> None:
-    manifest = cli.read_manifest()
-    if "SOURCES.sha256" in manifest:
-        fail("SOURCES.sha256 must not pin itself")
-    for name, expected in manifest.items():
-        path = TASK / name
+def check_json(errors: List[str]) -> Dict[str, Any]:
+    payloads: Dict[str, Any] = {}
+    for name, path in (("report", REPORT), ("contract", CONTRACT)):
+        try:
+            payloads[name] = reference.strict_json(path)
+        except Exception as e:  # noqa: BLE001
+            fail(errors, f"strict JSON failed for {name}: {e}")
+            return {}
+    report = payloads["report"]
+    missing = REQUIRED_REPORT_KEYS - set(report)
+    if missing:
+        fail(errors, "report missing keys: " + ", ".join(sorted(missing)))
+        return payloads
+    if REPORT.read_bytes() != reference.canonical_report_bytes(report):
+        fail(errors, "report.json is not canonical byte output")
+    expected_sidecar = sha256(REPORT.read_bytes()) + "  report.json\n"
+    if SIDECAR.read_text(encoding="utf-8") != expected_sidecar:
+        fail(errors, "report.json.sha256 is stale")
+    if CONTRACT.read_bytes() != reference.contract_bytes():
+        fail(errors, "contract.json is not current canonical bytes")
+    return payloads
+
+
+def check_report_content(errors: List[str], report: Dict[str, Any], contract: Dict[str, Any]) -> None:
+    for key, expected in (
+        ("task", reference.TASK), ("base_commit", reference.BASE_COMMIT),
+        ("branch", reference.BRANCH), ("profile", reference.PROFILE),
+        ("status", reference.STATUS), ("evidence_status", reference.EVIDENCE_STATUS),
+        ("qualification_status", reference.QUALIFICATION_STATUS),
+        ("decision", reference.DECISION), ("defer_before", reference.DEFER_BEFORE),
+    ):
+        if report.get(key) != expected:
+            fail(errors, f"{key} mismatch")
+    if contract.get("decision") != "DEFER":
+        fail(errors, "contract decision is not DEFER")
+    q = report.get("qualification", {})
+    if q.get("status") != "not_qualified" or q.get("qualifies_candidate") is not False or q.get("missing_result_promoted") is not False:
+        fail(errors, "qualification is not fail-closed not_qualified")
+    if report.get("no_missing_result_qualifies_candidate") is not True:
+        fail(errors, "missing-result invariant missing")
+    b = report.get("boundary", {})
+    required_boundary = {
+        "installed_v0_unchanged": True,
+        "no_public_api_abi": True,
+        "no_provider_registration": True,
+        "no_default_change": True,
+        "no_shared_cmake_or_ci_change": True,
+        "no_board_or_handoff_change": True,
+        "no_benchmark_release_or_listening_claim": True,
+        "off_by_default": True,
+        "task_local_only": True,
+    }
+    for k, v in required_boundary.items():
+        if b.get(k) is not v:
+            fail(errors, f"boundary mismatch: {k}")
+
+    hb = report.get("historical_binary", {})
+    if hb.get("historical_size_bytes") != 49368728:
+        fail(errors, "historical binary size mismatch")
+    if hb.get("historical_sha256") != "6d175a4743ca50256e89a8cdd731100f9cee33bd79aeea46894d209410dc6617":
+        fail(errors, "historical binary sha256 mismatch")
+    if hb.get("present_in_worktree") is not False or hb.get("authorized_exact_build_staged") is not False:
+        fail(errors, "historical binary must be absent/not staged")
+    if hb.get("digest_state") != "quoted_historical_metadata_not_computed_from_present_bytes":
+        fail(errors, "historical binary digest state mismatch")
+
+    pr = report.get("pr90_review", {})
+    if pr.get("reviewed_old_head") != "837826b3512768b8a36971be598efef12db0fdcc":
+        fail(errors, "PR90 reviewed old head mismatch")
+    if pr.get("review_comment_id") != 7138212844:
+        fail(errors, "PR90 review comment id mismatch")
+    if pr.get("fresh_exact_head_approval") is not False:
+        fail(errors, "PR90 fresh exact-head approval must be false")
+
+    gates = report.get("gates", [])
+    if [g.get("id") for g in gates] != GATE_IDS:
+        fail(errors, "gate ids/order mismatch")
+    for g in gates:
+        if g.get("status") != "blocked":
+            fail(errors, f"gate not blocked: {g.get('id')}")
+    if report.get("remaining_gates") != GATE_IDS:
+        fail(errors, "remaining_gates mismatch")
+
+    blockers = report.get("exact_blockers", [])
+    if [b.get("id") for b in blockers] != BLOCKER_IDS:
+        fail(errors, "blocker ids/order mismatch")
+    for blk in blockers:
+        if blk.get("status") != "open":
+            fail(errors, f"blocker not open: {blk.get('id')}")
+        if blk.get("qualifies", False) is not False and "qualifies" in blk:
+            fail(errors, f"blocker must not qualify: {blk.get('id')}")
+    text_blob = " ".join(
+        [str(b.get("statement", "")) + " " + str(b.get("title", "")) + " " + str(b.get("reopen", "")) for b in blockers]
+        + [str(g.get("reason", "")) + " " + str(g.get("reopen", "")) for g in gates]
+    ).lower()
+    for needle in ("nonfinite", "si-sdr", "silent estimate", "python 3.12", "waveform invocation"):
+        if needle not in text_blob:
+            fail(errors, f"missing PR90 finding in blockers/gates: {needle}")
+
+    neg = report.get("negative_claims", {})
+    for k in ("ffmpeg_binary_present", "ffmpeg_executed", "download_or_vendoring", "real_audio_or_listening", "device_timing", "quality_or_parity_claim", "release_claim", "processor_exposure"):
+        if neg.get(k) is not False:
+            fail(errors, f"negative claim not false: {k}")
+
+    if report.get("board_links") != [reference.EXPECTED_LINK]:
+        fail(errors, "board_links mismatch")
+    if report.get("board_link_projection_sha256") != reference.board_link_projection_sha256():
+        fail(errors, "board_link_projection_sha256 mismatch")
+    if report.get("board_mutable_fields_excluded") != list(reference.MUTABLE_FIELDS_EXCLUDED):
+        fail(errors, "board_mutable_fields_excluded mismatch")
+
+
+def check_licensing(errors: List[str]) -> None:
+    for name in LICENSE_SIDECARS:
+        path = HERE / name
         if not path.is_file():
-            fail("missing local artifact: " + name)
-        actual = fixture.sha256_file(path)
-        if actual != expected:
-            fail("local artifact changed: " + name + " " + actual + " != " + expected)
-    pinned = set(manifest)
-    for path in TASK.rglob("*"):
-        if path.is_file() and path.name != "SOURCES.sha256":
-            name = path.relative_to(TASK).as_posix()
-            if name not in pinned:
-                fail("unpinned local artifact: " + name)
-    print("verify: %d local artifacts exact" % len(manifest))
-
-
-def check_contract(contract: dict[str, Any], adapter: dict[str, Any],
-                   provider: dict[str, Any]) -> None:
-    if set(contract) != CONTRACT_KEYS:
-        fail("contract key set mismatch")
-    if set(adapter) != ADAPTER_KEYS:
-        fail("adapter key set mismatch")
-    if set(provider) != PROVIDER_KEYS:
-        fail("provider key set mismatch")
-    if contract["source_pins"] != fixture.SOURCE_PINS:
-        fail("contract source pins differ from fixture pins")
-    if contract["base_commit"] != reference.BASE_COMMIT or contract["branch"] != reference.BRANCH:
-        fail("contract base or branch mismatch")
-    if contract["status"] != reference.STATUS:
-        fail("contract status mismatch")
-    qualification = contract["qualification"]
-    if (qualification["status"] != "incomplete" or qualification["decision"] != "DEFER"
-            or qualification["qualifies"] is not False
-            or qualification["missing_result_promoted"] is not False
-            or qualification["processor_exposure"] is not False):
-        fail("contract qualification is not incomplete/DEFER")
-    surface = contract["public_surface"]
-    for key, value in surface.items():
-        if value is not False:
-            fail("public surface flag is not false: " + key)
-    for name, expected in contract["artifact_pins"].items():
-        path = TASK / name
-        if not path.is_file() or fixture.sha256_file(path) != expected:
-            fail("contract artifact pin mismatch: " + name)
-    if adapter["decision"] != "DEFER" or adapter["processor_exposure"] is not False \
-            or adapter["real_runtime_used"] is not False \
-            or adapter["numeric_parity_with_ffmpeg"] is not False:
-        fail("adapter disposition mismatch")
-    if provider["registered"] is not False or provider["processor_exposure"] is not False \
-            or provider["decision"] != "DEFER" \
-            or provider["qualification_status"] != "incomplete" \
-            or provider["ffmpeg_binary_available"] is not False \
-            or provider["numeric_ffmpeg_parity_claimed"] is not False:
-        fail("provider disposition mismatch")
-    print("verify: contract, adapter and provider record incomplete/DEFER")
-
-
-def check_report(report: dict[str, Any]) -> None:
-    if set(report) != reference.REPORT_KEYS:
-        fail("report key set mismatch")
-    expected, digest = reference.canonical_report(reference.build_report())
-    raw = (TASK / "report.json").read_bytes()
-    if raw != expected.encode("utf-8"):
-        fail("report.json is not byte-identical after regeneration")
-    sidecar = (TASK / "report.json.sha256").read_text(encoding="ascii").strip()
-    if sidecar != fixture.sha256_bytes(raw) or sidecar != digest:
-        fail("report.json.sha256 does not match report.json")
-    repeat = report["repeat_runs"]
-    core = dict(report)
-    core.pop("repeat_runs")
-    core_digest = fixture.sha256_bytes(fixture.canonical_bytes(core))
-    if repeat["three_repeats"] != 3 or repeat["byte_identical"] is not True \
-            or repeat["canonical_digests"] != [core_digest] * 3:
-        fail("report repeat_runs are not three exact repeats")
-    if (report["status"] != "proposal_only_not_qualified"
-            or report["qualification_status"] != "incomplete"
-            or report["decision"] != "DEFER" or report["processor_exposure"] is not False
-            or report["public_surface_changed"] is not False
-            or report["installed_v0_changed"] is not False
-            or report["ffmpeg_available"] is not False
-            or report["numeric_ffmpeg_parity_claimed"] is not False
-            or report["human_listening_used"] is not False
-            or report["target_device_measured"] is not False):
-        fail("report disposition mismatch")
-    profile = report["acceptance_profile"]
-    required = ("identity_noisy_control", "documented_synthetic_baseline", "paired_si_sdr",
-                "paired_stoi_style", "clean_speech_preservation", "peaks_checked",
-                "invalid_outputs_rejected", "unpaired_predictive_proxy_separately_labeled",
-                "alignment_and_state_declared", "unpaced_synthetic_timing_labeled",
-                "no_authoritative_ns_baseline_claim", "no_human_listening",
-                "no_target_device_measurement")
-    if profile["profile"] != "enhancement" or any(profile.get(key) is not True for key in required):
-        fail("enhancement profile checklist incomplete")
-    if profile["scorer_sha256"] != fixture.sha256_file(TASK / "scorer.py"):
-        fail("scorer pin mismatch")
-    for name in ("noisy_identity_control", "synthetic_fixed_gain_baseline",
-                 "synthetic_afftdn_reference", "clean_speech_preservation"):
-        for item in report["items"]:
-            score = item["scores"][name]
-            if "sisdr_db" not in score or "stoi_style" not in score:
-                fail("missing score for " + item["id"] + " " + name)
-    if report["unpaired_predictive_proxy"]["label"] != "predictive_proxy_not_quality_not_listening":
-        fail("unpaired proxy not labeled")
-    print("verify: report canonical, byte-identical, digest " + digest)
-
-
-def check_cli_repeats() -> None:
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    report_bytes = (TASK / "report.json").read_bytes()
-    for flag in ("--report", "--sources", "--crosscheck", "--inspect"):
-        outputs = []
-        for _ in range(3):
-            result = subprocess.run([sys.executable, "run.py", flag], cwd=TASK, env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-            if result.returncode != 0:
-                fail("run.py " + flag + " failed: " + result.stderr.decode("utf-8", "replace"))
-            outputs.append(result.stdout)
-        if len(set(outputs)) != 1:
-            fail("run.py " + flag + " output differs across three cold starts")
-        if flag == "--report" and (TASK / "report.json").read_bytes() != report_bytes:
-            fail("--report changed report.json bytes")
-    print("verify: 3/3 byte-identical cold-start repeats for all CLI modes")
-
-
-def check_licensing() -> None:
-    literal = "SPDX" + "-License-Identifier"
-    for path in sorted(TASK.glob("*.py")):
+            fail(errors, f"missing license sidecar: {name}")
+            continue
         text = path.read_text(encoding="utf-8")
+        if "SPDX-" + "FileCopyrightText" not in text or "SPDX-" + "License-Identifier: Apache-2.0" not in text:
+            fail(errors, f"invalid license sidecar: {name}")
+    for name in ("reference.py", "run.py", "verify.py", "test_reference.py"):
+        text = (HERE / name).read_text(encoding="utf-8")
         lines = text.splitlines()
-        if not lines[0].startswith("# " + SPDX_COPY) \
-                or lines[1] != "# " + SPDX_TAG + " " + LIC_ID \
-                or text.count(SPDX_TAG) != 1:
-            fail("SPDX header missing or literal token repeated in string: " + path.name)
-        if literal in "\n".join(lines[2:]):
-            fail("literal SPDX token found in python file: " + path.name)
-    for path in sorted(TASK.glob("*.json")):
-        text = path.read_text(encoding="utf-8")
-        if literal in text:
-            fail("literal SPDX token found in json file: " + path.name)
-        if "SPDX\\u002dLicense-Identifier" not in text and (SPDX_TAG[:-1]) not in text:
-            # license key must be escaped in JSON
-            fail("missing escaped license key in json file: " + path.name)
-    readme = (TASK / "README.md").read_text(encoding="utf-8")
-    prose = "\n".join(readme.splitlines()[2:])
-    if literal in prose:
-        fail("literal SPDX token found in README.md prose")
-    if "SPDX&#45;License-Identifier" not in readme:
-        fail("README missing HTML-escaped license token in prose")
-    reuse = (WORKTREE / "REUSE.toml").read_text(encoding="utf-8")
-    if '"docs/**"' not in reuse or (SPDX_TAG[:-1] + ' = "' + LIC_ID + '"') not in reuse:
-        fail("REUSE.toml missing docs/** Apache coverage")
-    print("verify: licensing controls ok")
+        if not lines or lines[0] != "# SPDX-" + "FileCopyrightText: 2026 Tsakanyan Hovhannes":
+            fail(errors, f"missing SPDX copyright header: {name}")
+        if len(lines) < 2 or lines[1] != "# SPDX-" + "License-Identifier: Apache-2.0":
+            fail(errors, f"missing SPDX license header: {name}")
 
 
-def check_spdx_and_tests() -> None:
-    tests = (TASK / "test_reference.py").read_text(encoding="utf-8")
-    count = len(re.findall(r"^    def test_", tests, flags=re.MULTILINE))
-    if count < 30:
-        fail("fewer than 30 reference tests: %d" % count)
-    print("verify: %d reference tests" % count)
-
-
-def check_scope() -> None:
-    result = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
-                            cwd=WORKTREE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            check=False)
-    if result.returncode != 0:
-        print("verify: git scope check skipped (not a git worktree)")
+def check_scope(errors: List[str]) -> None:
+    proc = subprocess.run(
+        ["git", "status", "--porcelain", "--", reference.TASK_PREFIX],
+        cwd=reference.SDK_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        fail(errors, f"git status failed: {proc.stderr.strip()}")
         return
-    for line in result.stdout.decode("utf-8", "replace").splitlines():
-        path = line[3:]
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        if not path.startswith(TASK_PREFIX + "/"):
-            fail("change outside task-local evidence directory: " + path)
-    print("verify: working tree changes confined to " + TASK_PREFIX)
+    for line in proc.stdout.splitlines():
+        path = line[3:].strip()
+        if path and not path.startswith(reference.TASK_PREFIX + "/"):
+            fail(errors, f"out-of-scope path in task status: {path}")
 
 
 def main() -> int:
-    check_pins()
-    contract = strict_json(TASK / "contract.json")
-    adapter = strict_json(TASK / "adapter.json")
-    provider = strict_json(TASK / "provider.json")
-    strict_json(TASK / "tool-provenance.json")
-    report = strict_json(TASK / "report.json")
-    check_contract(contract, adapter, provider)
-    check_report(report)
-    check_local_manifest()
-    check_cli_repeats()
-    check_licensing()
-    check_spdx_and_tests()
-    check_scope()
-    print("verify: OK")
+    errors: List[str] = []
+    check_file_set(errors)
+    pin_count = check_pins(errors)
+    payloads = check_json(errors)
+    if payloads:
+        check_report_content(errors, payloads["report"], payloads["contract"])
+    check_licensing(errors)
+    check_scope(errors)
+    if errors:
+        for err in errors:
+            print(f"FAIL: {err}")
+        return 1
+    print(
+        "PASS: "
+        f"task={reference.TASK} decision={reference.DECISION} "
+        f"gates={len(GATE_IDS)} blockers={len(BLOCKER_IDS)} pins={pin_count}"
+    )
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
