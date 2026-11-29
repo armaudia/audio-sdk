@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
+# SPDX-License-Identifier: Apache-2.0
+# SHA-256 pins for SDK-DEEPFILTERNET3-V0-5-6; worktree: paths are SDK-worktree-relative.
+# The mutable full plan/swarm/TASKS.json is intentionally not pinned or hashed.
+# External DeepFilterNet3 asset bytes are observation metadata only, not package files.
+d932eba5eb9dfb6de740e0aec159c5a77fcbd49ab22f6c03a1ba31c167c0b12d  docs/task-evidence/deepfilternet3-v0-5-6/LICENSES.md
+b63c3bb52c5ece9f3d0da8ac6f2aaa7aea99ba7f5cb8498ef1582f6c4cccb178  docs/task-evidence/deepfilternet3-v0-5-6/README.md
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/deepfilternet3-v0-5-6/SOURCES.sha256.license
+1a366ffb46f5f99fdd2274e3b2ffbee9616532d0cf4b8cbafc17183b82392a7c  docs/task-evidence/deepfilternet3-v0-5-6/contract.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/deepfilternet3-v0-5-6/contract.json.license
+991f429b7b28783d35d1d431ceae51c2331a99b4db2ec846e62d1f7acbc428e4  docs/task-evidence/deepfilternet3-v0-5-6/reference.py
+20a148d96571a53efddff972752de25f45d0b3b83702ec87c58bb658585284d2  docs/task-evidence/deepfilternet3-v0-5-6/report.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/deepfilternet3-v0-5-6/report.json.license
+a08963fb01594fcdc8a7d6ae9a8cb61c3e56a5a292c8af7134a7ae3bb765a24b  docs/task-evidence/deepfilternet3-v0-5-6/report.json.sha256
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/deepfilternet3-v0-5-6/report.json.sha256.license
+63d191b10bc1a91219455eec2a8a3d4372904a37616f54ad5fb931760184c6c2  docs/task-evidence/deepfilternet3-v0-5-6/run.py
+731541509c9aecbb882c706cc5eef0079efc21342386457675fa150ebb737ef5  docs/task-evidence/deepfilternet3-v0-5-6/test_reference.py
+f963fc097a69d3a7055a2efd4b2a5c3b7f1baf7a0f11cfc12e2d0802e2970c35  docs/task-evidence/deepfilternet3-v0-5-6/verify.py
+ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415  worktree:.github/workflows/ci.yml
+af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04  worktree:CMakeLists.txt
+f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69  worktree:CONTRACTS.md
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  worktree:LICENSES/Apache-2.0.txt
+c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  worktree:REUSE.toml
+f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  worktree:api/include/audio_sdk/provider_v0.h
+a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  worktree:api/include/audio_sdk/session_v0.h
+e32610ecf0f3f611269ddebd009ff81ca09cc3b92206fe93c9a149b9960463b5  worktree:docs/provider-intake.md
+bca4373bc5d7165a2236ffdd97505b7bd274e76dad35a29c329c83543d0eadd5  worktree:schemas/provider-intake.schema.json
+db98cc92c32a5846b989322c4a0ef037bd2492cf344da66b585de2ce830c00fe  worktree:scripts/check_provider_intake.py
