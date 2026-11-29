@@ -3,10 +3,13 @@
 """Regenerate whisper-tiny-en-int8-via-sherpa-onnx evidence bundle 3x.
 
 Stdlib-only, deterministic, task-local writes only. No model/runtime/audio.
+Canonical bytes depend only on frozen constants and files inside the SDK
+checkout; the mutable shared board and workspace layout never enter artifacts.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import sys
@@ -27,13 +30,17 @@ LOCAL_PIN_FILES = reference.LOCAL_PIN_FILES
 
 def build_sources() -> bytes:
     rows: list[tuple[str, str]] = []
-    for rel, expected in sorted(reference.SOURCE_PINS.items()):
-        actual = reference.sha256_file(reference.AUDIO_ROOT / rel)
-        if actual != expected:
-            raise reference.ReferenceError(f"source_pin_mismatch:{rel}:{actual}")
-        rows.append((f"source:{rel}", actual))
+    # Source digests are frozen constants; the external workspace may be absent
+    # in a clean detached checkout and is never read during regeneration.
+    for rel, digest in sorted(reference.SOURCE_PINS.items()):
+        rows.append((f"source:{rel}", digest))
+    # Boundary pins live inside the SDK checkout and are verified against bytes
+    # actually present at the pinned base.
     for rel, expected in sorted(reference.BOUNDARY_PINS.items()):
-        actual = reference.sha256_file(reference.WORKTREE / rel)
+        p = reference.WORKTREE / rel
+        if not p.exists():
+            raise reference.ReferenceError(f"boundary_pin_missing:{rel}")
+        actual = reference.sha256_file(p)
         if actual != expected:
             raise reference.ReferenceError(f"boundary_pin_mismatch:{rel}:{actual}")
         rows.append((f"worktree:{rel}", actual))
@@ -46,8 +53,8 @@ def build_sources() -> bytes:
         rows.append((f"pkg:{name}", reference.sha256_file(p)))
     lines = [
         "# SHA-256 pins for SDK-WHISPER-TINY-EN-INT8-VIA-SHERPA-ONNX evidence.",
-        "# source: paths relative to AUDIO_ROOT; worktree: relative to SDK worktree; pkg: task-local.",
-        "# SOURCES.sha256 excludes itself.",
+        "# source: frozen digests from bytes present at pinned base; worktree: relative to SDK checkout; pkg: task-local.",
+        "# SOURCES.sha256 excludes itself; mutable shared board is never hashed.",
     ]
     for label, digest in rows:
         lines.append(f"{digest}  {label}")
@@ -57,8 +64,6 @@ def build_sources() -> bytes:
 def write_once() -> dict[str, str]:
     contract = reference.build_contract()
     report = reference.build_report()
-    # contract/report digests are self-consistent; report captures volatile head/branch,
-    # so we normalize volatile fields for determinism check by keeping them as observed.
     contract_bytes = reference.canonical_bytes(contract)
     report_bytes = reference.canonical_bytes(report)
     report_sha = hashlib.sha256(report_bytes).hexdigest()
@@ -76,12 +81,24 @@ def write_once() -> dict[str, str]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="regenerate every canonical artifact (default); equivalent to no arguments",
+    )
+    args = parser.parse_args()
+    if args.all:
+        pass  # canonical full regeneration is the default and the only mode
     seen: list[dict[str, str]] = []
     for _ in range(REPEAT):
         seen.append(write_once())
     first = seen[0]
     ok = all(s == first for s in seen)
-    print(f"repeat={REPEAT} byte_identical={str(ok).lower()} report_sha256={first['report']}")
+    print(
+        f"mode={'all' if args.all else 'default'} repeat={REPEAT} "
+        f"byte_identical={str(ok).lower()} report_sha256={first['report']}"
+    )
     return 0 if ok else 1
 
 

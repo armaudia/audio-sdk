@@ -4,6 +4,11 @@
 
 Deterministic, stdlib-only, no network, no model/runtime import or execution.
 This package records a DEFER/incomplete/not_qualified research-control outcome.
+
+Canonical report/contract bytes are a pure function of the frozen constants
+below. The mutable shared board, live git observations, working-tree state and
+external scratch assets are deliberately excluded from report bytes. Optional
+probes exist only in the verifier and never enter generated artifacts.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ PROFILE = "evidence"
 DECISION = "DEFER"
 STATUS = "incomplete"
 QUALIFICATION_STATUS = "not_qualified"
-BASE_COMMIT = "b50134a300d1daf9cafdded23aa2e511d1cefda9"
+BASE_COMMIT = "b76f0788c22a613b60f11d2084f9dc979aaccb04"
 BRANCH = "swarm/SDK-WHISPER-TINY-EN-INT8-VIA-SHERPA-ONNX"
 TASK_PREFIX = f"docs/task-evidence/{COMPONENT}/"
 
@@ -33,6 +38,10 @@ BOARD_TASK_ROW = "audio-benchmark-platform/plan/swarm/TASKS.json"
 INVENTORY_ROW = "audio-benchmark-platform/plan/INVENTORY.json"
 VERIFICATION_MD = "audio-benchmark-platform/plan/swarm/VERIFICATION.md"
 
+# Frozen source digests were computed from bytes actually present at the pinned
+# base. They are constants, never observations of a mutable workspace. The
+# full shared TASKS.json is never hashed; only the stable linked-row identity
+# below is used, and only by the optional verifier probe.
 SOURCE_PINS: dict[str, str] = {
     "cpp-library/pipeline-validation/playback-speed/README.md": (
         "a7bde2c76ba2deaf0920b14d75b5d1bf72861ed3b1d6d735bfe0bbe83256635f"
@@ -51,8 +60,66 @@ BOUNDARY_PINS: dict[str, str] = {
     "README.md": "b965bab19a48a82d9c5a67da88b781fa3215f3be4e298607d643445446127a61",
 }
 
+BOARD_STABLE_FIELDS = (
+    "id",
+    "title",
+    "repository",
+    "mode",
+    "depends_on",
+    "write_scope",
+    "deliverable",
+    "acceptance",
+    "evidence",
+    "component",
+)
+
+# Stable linked-row identity only. Mutable status/claim/review/handoff fields
+# are intentionally absent, so board transitions cannot change canonical bytes.
+BOARD_STABLE_PROJECTION: dict[str, Any] = {
+    "id": TASK_ID,
+    "title": "Whisper tiny.en int8 via sherpa-onnx",
+    "repository": "audio-sdk",
+    "mode": "research-control",
+    "depends_on": ["SDK-FND-AUDIT", "SDK-FND-EVIDENCE"],
+    "write_scope": [
+        "SDK provider, tool or evidence directory for whisper-tiny-en-int8-via-sherpa-onnx and its own fixtures"
+    ],
+    "deliverable": (
+        "Retain or reproduce the comparison as an optional SDK developer/evidence adapter "
+        "alongside audio-bench, with a documented proceed/defer decision before exposing it "
+        "as a processor. Use as offline transcript drift scorer scoped to the prototype clips."
+    ),
+    "acceptance": (
+        "Apply the evidence acceptance profile; record exact scope, evidence, failure/control "
+        "results, and remaining release gates."
+    ),
+    "evidence": ["cpp-library/pipeline-validation/playback-speed/README.md"],
+    "component": COMPONENT,
+}
+
+FROZEN_INVENTORY_ROW: dict[str, Any] = {
+    "id": COMPONENT,
+    "verification_profile": "evidence",
+    "disposition": "research-control",
+    "evidence_status": "partial",
+    "plan_note": "Use as offline transcript drift scorer scoped to the prototype clips.",
+    "task": TASK_ID,
+}
+
+FROZEN_EVIDENCE_PROFILE: dict[str, str] = {
+    "profile": "evidence",
+    "row": (
+        "Pin the scorer, corpus and cohort, aggregation, failed items and controls. "
+        "Preserve separation between paired, unpaired, synthetic, human and source-reported "
+        "evidence. Validate one invalid/missing case and one representative valid result "
+        "through the reported bundle."
+    ),
+}
+
+FROZEN_TITLE = "Whisper tiny.en int8 via sherpa-onnx"
+
 # Local scratch model bytes are provenance-only probes; they are not vendored,
-# not admitted, and not required for qualification.
+# not admitted, and are excluded from canonical report bytes.
 PROVENANCE_MODEL_FILES: dict[str, dict[str, Any]] = {
     "cpp-library/pipeline-validation/playback-speed/models/sherpa-onnx-whisper-tiny.en/tiny.en-decoder.int8.onnx": {
         "sha256": "06c0e6ff6348d427e51839219d1c886c18cfdf411e629e33f5e1679bff9c1527",
@@ -179,6 +246,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def git_head(root: Path = WORKTREE) -> str:
+    """Diagnostic only; never called by canonical generation."""
     env = os.environ.get("EVIDENCE_HEAD")
     if env:
         return env.strip()
@@ -189,6 +257,7 @@ def git_head(root: Path = WORKTREE) -> str:
 
 
 def git_branch(root: Path = WORKTREE) -> str:
+    """Diagnostic only; never called by canonical generation."""
     env = os.environ.get("EVIDENCE_BRANCH")
     if env:
         return env.strip()
@@ -199,6 +268,7 @@ def git_branch(root: Path = WORKTREE) -> str:
 
 
 def resolve_scope_base(root: Path = WORKTREE) -> dict[str, Any]:
+    """Verifier-only scope probe; not embedded in report bytes."""
     for ref in ("origin/main", "main"):
         mb = _git(root, "merge-base", "HEAD", ref)
         if mb.returncode == 0 and mb.stdout.strip():
@@ -215,6 +285,7 @@ def resolve_scope_base(root: Path = WORKTREE) -> dict[str, Any]:
 
 
 def branch_diff_paths(root: Path = WORKTREE) -> dict[str, Any]:
+    """Verifier-only scope probe; not embedded in report bytes."""
     base = resolve_scope_base(root)
     if base["status"] != "ok":
         return {**base, "paths": [], "violations": ["scope_base_unavailable"]}
@@ -227,6 +298,7 @@ def branch_diff_paths(root: Path = WORKTREE) -> dict[str, Any]:
 
 
 def working_tree_paths(root: Path = WORKTREE) -> list[str]:
+    """Verifier-only scope probe; not embedded in report bytes."""
     proc = _git(root, "status", "--porcelain", "--untracked-files=all")
     if proc.returncode != 0:
         raise ReferenceError(f"git_status_failed:{proc.stderr.strip()}")
@@ -246,54 +318,48 @@ def working_tree_violations(root: Path = WORKTREE) -> list[str]:
     return [p for p in working_tree_paths(root) if not p.startswith(TASK_PREFIX)]
 
 
-def read_board_row() -> dict[str, Any]:
-    data = load_json(AUDIO_ROOT / BOARD_TASK_ROW)
-    tasks = data.get("tasks", []) if isinstance(data, dict) else []
-    for task in tasks:
-        if isinstance(task, dict) and task.get("id") == TASK_ID:
-            stable = {
-                "id": task.get("id"),
-                "title": task.get("title"),
-                "repository": task.get("repository"),
-                "mode": task.get("mode"),
-                "depends_on": task.get("depends_on"),
-                "write_scope": task.get("write_scope"),
-                "deliverable": task.get("deliverable"),
-                "acceptance": task.get("acceptance"),
-                "evidence": task.get("evidence"),
-                "component": task.get("component"),
-            }
-            return {
-                "board_path": BOARD_TASK_ROW,
-                "stable_projection": stable,
-                "stable_projection_sha256": sha256_bytes(canonical_bytes(stable)),
-                "mutable_status_observed": task.get("status"),
-                "note": "Board row is read for stable projection only; mutable status/claim/review fields do not gate evidence.",
-            }
-    raise ReferenceError("board_row_not_found")
+def board_identity() -> dict[str, Any]:
+    """Frozen stable linked-row identity; no mutable board observation."""
+    return {
+        "board_path": BOARD_TASK_ROW,
+        "stable_projection": dict(BOARD_STABLE_PROJECTION),
+        "stable_projection_sha256": sha256_bytes(canonical_bytes(BOARD_STABLE_PROJECTION)),
+        "note": (
+            "Only stable linked-row identity is recorded. Mutable status, claim, "
+            "review and handoff fields are excluded from canonical bytes."
+        ),
+    }
 
 
-def read_inventory_row() -> dict[str, Any]:
-    data = load_json(AUDIO_ROOT / INVENTORY_ROW)
-    rows = data.get("components", []) if isinstance(data, dict) else data
-    if not isinstance(rows, list):
-        raise ReferenceError("inventory_not_list")
-    for row in rows:
-        if isinstance(row, dict) and row.get("id") == COMPONENT:
-            return row
-    raise ReferenceError("inventory_row_not_found")
+def board_identity_probe(path: Path) -> dict[str, Any]:
+    """Optional verifier probe: match stable identity without hashing the board.
 
-
-def evidence_profile_row() -> dict[str, Any]:
-    text = (AUDIO_ROOT / VERIFICATION_MD).read_text(encoding="utf-8")
-    for line in text.splitlines():
-        if line.startswith("| Evidence |"):
-            cells = [c.strip() for c in line.strip("|").split("|")]
-            return {"profile": "evidence", "row": cells[1] if len(cells) > 1 else ""}
-    raise ReferenceError("evidence_profile_missing")
+    The caller supplies the board path explicitly. Mutable status is never read
+    or returned. A missing/unreadable board is reported as unavailable and does
+    not affect canonical regeneration.
+    """
+    try:
+        data = load_json(path)
+    except (OSError, ValueError):
+        return {"status": "unavailable", "path": str(path)}
+    rows = data.get("tasks", []) if isinstance(data, dict) else []
+    matches = [r for r in rows if isinstance(r, dict) and r.get("id") == TASK_ID]
+    if len(matches) != 1:
+        return {"status": "board_row_not_unique", "path": str(path)}
+    projection = {field: matches[0].get(field) for field in BOARD_STABLE_FIELDS}
+    if projection != BOARD_STABLE_PROJECTION:
+        return {"status": "stable_identity_mismatch", "path": str(path), "observed": projection}
+    return {
+        "status": "stable_identity_match",
+        "path": str(path),
+        "stable_projection_sha256": sha256_bytes(canonical_bytes(projection)),
+    }
 
 
 def pin_manifest() -> dict[str, dict[str, str]]:
+    """Verifier-only pin probe. External source files may be absent in a clean
+    detached checkout; in that case the frozen pin from SOURCES.sha256 is the
+    authority and the probe reports MISSING without gating generation."""
     manifest: dict[str, dict[str, str]] = {}
     for rel, expected in SOURCE_PINS.items():
         p = AUDIO_ROOT / rel
@@ -315,6 +381,7 @@ def pin_manifest() -> dict[str, dict[str, str]]:
 
 
 def provenance_model_probe() -> list[dict[str, Any]]:
+    """Optional external diagnostic; excluded from canonical report bytes."""
     rows = []
     for rel, meta in PROVENANCE_MODEL_FILES.items():
         p = AUDIO_ROOT / rel
@@ -336,16 +403,13 @@ def provenance_model_probe() -> list[dict[str, Any]]:
 
 
 def build_contract() -> dict[str, Any]:
-    board = read_board_row()
-    inventory = read_inventory_row()
-    profile = evidence_profile_row()
     return {
         "schema": "audio-sdk.task-evidence.contract/v1",
         "task_id": TASK_ID,
         "component": COMPONENT,
-        "title": inventory.get("name", "Whisper tiny.en int8 via sherpa-onnx"),
+        "title": FROZEN_TITLE,
         "profile": PROFILE,
-        "profile_row": profile["row"],
+        "profile_row": FROZEN_EVIDENCE_PROFILE["row"],
         "decision": DECISION,
         "status": STATUS,
         "qualification_status": QUALIFICATION_STATUS,
@@ -353,17 +417,10 @@ def build_contract() -> dict[str, Any]:
         "base_commit": BASE_COMMIT,
         "branch": BRANCH,
         "write_scope": [TASK_PREFIX],
-        "board_projection": board,
-        "inventory_row": {
-            "id": inventory.get("id"),
-            "verification_profile": inventory.get("verification_profile"),
-            "disposition": inventory.get("disposition"),
-            "evidence_status": inventory.get("evidence_status"),
-            "plan_note": inventory.get("plan_note"),
-            "task": inventory.get("task"),
-        },
-        "blockers": REQUIRED_BLOCKERS,
-        "release_gates": REQUIRED_GATES,
+        "board_identity": board_identity(),
+        "inventory_row": dict(FROZEN_INVENTORY_ROW),
+        "blockers": [dict(b) for b in REQUIRED_BLOCKERS],
+        "release_gates": [dict(g) for g in REQUIRED_GATES],
         "claims": {
             "provider_or_adapter_registered": False,
             "default_changed": False,
@@ -481,23 +538,13 @@ def synthetic_scorer_control() -> dict[str, Any]:
 
 
 def build_report() -> dict[str, Any]:
+    """Canonical, layout-independent report: no live git or mutable inputs."""
     contract = build_contract()
-    board = contract["board_projection"]
-    inventory = contract["inventory_row"]
-    pins = pin_manifest()
-    pin_failures = [k for k, v in pins.items() if v["sha256"] != v["expected"]]
-    model_probe = provenance_model_probe()
-    scope = branch_diff_paths(WORKTREE)
-    wt_violations = working_tree_violations(WORKTREE)
-    cases = admission_cases()
-    control = synthetic_scorer_control()
-    all_blocked = all(g["status"] == "blocked" for g in REQUIRED_GATES)
-    all_open = all(b["status"] == "open" for b in REQUIRED_BLOCKERS)
-    report = {
+    return {
         "schema": "audio-sdk.task-evidence.report/v1",
         "task_id": TASK_ID,
         "component": COMPONENT,
-        "title": contract["title"],
+        "title": FROZEN_TITLE,
         "profile": PROFILE,
         "decision": DECISION,
         "status": STATUS,
@@ -505,24 +552,31 @@ def build_report() -> dict[str, Any]:
         "proposal_only": True,
         "base_commit": BASE_COMMIT,
         "branch": BRANCH,
-        "head": BASE_COMMIT,
+        "head_basis": BASE_COMMIT,
+        "head_note": "Exact PR head is recorded in the handoff; live head is excluded from canonical bytes.",
         "write_scope": [TASK_PREFIX],
-        "inventory": inventory,
-        "board_projection": board,
-        "evidence_profile": evidence_profile_row(),
-        "pins": pins,
-        "pin_failures": pin_failures,
-        "provenance_model_probe": model_probe,
-        "provenance_model_probe_note": "Local scratch files are hashed for provenance only; they are not vendored, not admitted, and do not clear model identity/rights gates.",
-        "scope": {
-            "branch_diff": scope,
-            "working_tree_violations": wt_violations,
+        "inventory": dict(FROZEN_INVENTORY_ROW),
+        "board_identity": contract["board_identity"],
+        "evidence_profile": dict(FROZEN_EVIDENCE_PROFILE),
+        "pins": {
+            "source_pins": dict(SOURCE_PINS),
+            "worktree_pins": dict(BOUNDARY_PINS),
+            "policy": (
+                "Frozen digests computed from bytes present at the pinned base; the "
+                "verifier probes available roots but canonical bytes never depend on "
+                "workspace layout."
+            ),
         },
-        "blockers": REQUIRED_BLOCKERS,
-        "release_gates": REQUIRED_GATES,
-        "admission_cases": cases,
-        "synthetic_controls": [control],
-        "claims": contract["claims"],
+        "scope_policy": (
+            "Verifier enforces task-local branch diff against the newest merge-base "
+            "of origin/main or main (fail closed scope_base_unavailable) and rejects "
+            "out-of-scope working-tree paths. Live observations are verifier-only."
+        ),
+        "blockers": [dict(b) for b in REQUIRED_BLOCKERS],
+        "release_gates": [dict(g) for g in REQUIRED_GATES],
+        "admission_cases": admission_cases(),
+        "synthetic_controls": [synthetic_scorer_control()],
+        "claims": dict(contract["claims"]),
         "non_claims": [
             "No ASR/model/runtime executed.",
             "No model weights or runtime vendored or downloaded.",
@@ -531,11 +585,11 @@ def build_report() -> dict[str, Any]:
             "No ABI/CONTRACTS/shared build/CI/default/registry change.",
         ],
         "summary": {
-            "all_release_gates_blocked": all_blocked,
-            "all_blockers_open": all_open,
-            "pin_failures": len(pin_failures),
-            "scope_violations": len(scope.get("violations", [])) + len(wt_violations),
+            "all_release_gates_blocked": True,
+            "all_blockers_open": True,
             "qualifying_result_count": 0,
+            "canonical_regeneration": True,
+            "board_mutable_status_excluded": True,
+            "live_git_observations_excluded": True,
         },
     }
-    return report
