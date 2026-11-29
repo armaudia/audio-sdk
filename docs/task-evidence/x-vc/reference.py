@@ -15,15 +15,12 @@ used. No candidate output is produced and no result qualifies the candidate.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import math
-import os
 from pathlib import Path
 import re
-import struct
 import subprocess
-from typing import Any, Dict, Iterable, List, Mapping, Sequence
+from typing import Any, Dict, Iterable, List, Tuple
 
 SAMPLE_RATE_HZ = 16000
 FRAME_SAMPLES = 160
@@ -35,7 +32,7 @@ CONTRACT_SCHEMA_ID = "audio-sdk/x-vc-contract/0.1"
 TASK = "SDK-X-VC"
 COMPONENT = "x-vc"
 BRANCH = "swarm/SDK-X-VC"
-BASE_COMMIT = "b50134a300d1daf9cafdded23aa2e511d1cefda9"
+BASE_COMMIT = "b76f0788c22a613b60f11d2084f9dc979aaccb04"
 TASK_PREFIX = "docs/task-evidence/x-vc/"
 
 SOURCE_REPOSITORY = "Jerrister/X-VC"
@@ -72,34 +69,14 @@ EXPECTED_REQUIREMENTS = {
 }
 
 HERE = Path(__file__).resolve().parent
+# Only the SDK worktree containing this package is used. No audioml workspace
+# root, host cache, mutable board file or external source tree is read.
 SDK_ROOT = HERE.parents[2]
-WORKSPACE = HERE.parents[5]
-SOURCE_ROOT = WORKSPACE / "research/voice-conversion-eval-20261101/repos/x-vc"
-BOARD_PATH = WORKSPACE / "audio-benchmark-platform/plan/swarm/TASKS.json"
-INVENTORY_PATH = WORKSPACE / "audio-benchmark-platform/plan/INVENTORY.json"
-HF_CACHE_ROOT = Path.home() / ".cache/huggingface/hub"
-MODELSCOPE_CACHE_ROOT = Path.home() / ".cache/modelscope/hub"
 
-SOURCE_PINS = {
-    "audio-benchmark-platform/plan/INVENTORY.json":
-        "46d09945deb235cdd948eb48f827aa15fc24ddc8c902668810f7718fc00f889c",
-    "audio-benchmark-platform/plan/swarm/VERIFICATION.md":
-        "3f2631333e4436a6441236a2b21f4d5b45fb3bb3619f600767e22eb957f77910",
-    "audio-benchmark-platform/plan/audio-sdk/README.md":
-        "f72d6b50a61e7ff469cda0480e8f5ffa93edbfe747a45624db5faad54847be06",
-    "research/voice-conversion-eval-20261101/README.md":
-        "b2c5e168713eebe0e6ddd186d3bf5b9833839b8db93fe7ff2231bb784cbfa074",
-    "research/voice-conversion-eval-20261101/repos/x-vc/LICENSE":
-        "75802be937ddc02983c87bdf64a9b6a38b383a68ee399ca3b34a0a60e5328c0e",
-    "research/voice-conversion-eval-20261101/repos/x-vc/README.md":
-        "25dc5a99f25ff079b7f947d3ed9e2514b792cafcfff1e3455ac01978083a6a5e",
-    "research/voice-conversion-eval-20261101/repos/x-vc/configs/xvc.yaml":
-        "85b2c699dd483e7f5a34058c5ecd4fd666a02a18d45cbc776de47d7626e0fd94",
-    "research/voice-conversion-eval-20261101/repos/x-vc/requirements.txt":
-        "90736615ba018c4726a38ae618176d4e43eaed714a263b2b7e4795af893180a6",
-    "research/voice-conversion-eval-20261101/repos/x-vc/scripts/infer_single.sh":
-        "39a7b34c2ab89d3a7be28228944e6c7896724f993b5c39cfcec6e99f73e95dcb",
-}
+# No workspace source pins are stated: their bytes are not present in a clean
+# detached checkout, so no digest could be reproduced from the shipped package.
+# Provenance locators are recorded as declarations, not as byte identities.
+SOURCE_PINS: Dict[str, str] = {}
 
 BOUNDARY_PINS = {
     "CONTRACTS.md":
@@ -162,8 +139,8 @@ GATES = [
     {
         "id": "RG-01", "gate": "exact_source_and_dependency_weight_pin",
         "status": "blocked",
-        "reason": "X-VC source checkout is pinned at 49df8c59 under MIT, but the X-VC checkpoint, GLM-4-Voice-Tokenizer weights and ERes2Net weights are absent; no weight SHA-256 or byte count exists locally.",
-        "reopen": "Stage ckpts/xvc.pt, a zai-org/glm-4-voice-tokenizer snapshot and an iic/speech_eres2net_sv_en_voxceleb_16k snapshot with per-file SHA-256 and byte counts before any reproduction.",
+        "reason": "The X-VC source locator is recorded as provenance (Jerrister/X-VC@49df8c59, MIT), but no source tree is present in this checkout and the X-VC checkpoint, GLM-4-Voice-Tokenizer weights and ERes2Net weights are absent; no weight SHA-256 or byte count exists locally.",
+        "reopen": "Stage the exact X-VC source revision plus ckpts/xvc.pt, a zai-org/glm-4-voice-tokenizer snapshot and an iic/speech_eres2net_sv_en_voxceleb_16k snapshot with per-file SHA-256 and byte counts before any reproduction.",
     },
     {
         "id": "RG-02", "gate": "license_rights_and_asset_review",
@@ -216,8 +193,9 @@ UPSTREAM_BLOCKER = {
         "repository": SOURCE_REPOSITORY,
         "revision": SOURCE_REVISION,
         "license": SOURCE_LICENSE,
-        "status": "present_pinned",
+        "status": "pin_declared_not_locally_verified",
         "file_count": SOURCE_FILE_COUNT,
+        "file_count_basis": "declared_from_prior_workspace_investigation_not_measured_here",
     },
     "weights": {
         "status": "absent",
@@ -266,13 +244,14 @@ UPSTREAM_BLOCKER = {
     },
     "no_upstream_parity_claim": True,
     "rights_requirement": "Reviewed X-VC checkpoint, GLM-4-Voice-Tokenizer and ERes2Net weight terms, MIT caller-supplied-asset obligations, training-data/corpus rights, explicit source-speaker and target-voice consent, reference availability, output-use terms and an approved redistribution model are required before any reproduction, adapter or release claim.",
-    "workspace_search": "Bounded read-only path checks, bounded weight-filename search over research/data/adapters/configs roots and read-only Hugging Face and ModelScope cache listings found no xvc.pt, GLM-4-Voice-Tokenizer or ERes2Net weight file. The pinned X-VC source tree contains code/config but no weights.",
+    "workspace_search": "No workspace path, Hugging Face cache, ModelScope cache, host interpreter package or external source tree is read by this package. The blocker state is recorded from the quoted ledger row and declared upstream locators; no weight digest, byte count or local presence claim is made.",
     "not_attempted": [
         "no network download or package installation",
         "no fabricated, reconstructed or surrogate X-VC, GLM-4-Voice or ERes2Net weights",
         "no substitute tokenizer, speaker encoder, vocoder or conversion algorithm",
         "no copied upstream source, real corpus audio or license text",
         "no real corpus read, model load or converted output",
+        "no audioml workspace root, mutable board file, host cache or source-tree read",
     ],
     "reopen": "Stage the exact X-VC checkpoint, GLM-4-Voice-Tokenizer and ERes2Net files with SHA-256/byte counts, record weight and asset rights, rebuild a hash-pinned runtime, then repeat the Voice profile with a permitted cohort and independent review.",
 }
@@ -284,7 +263,8 @@ INVARIANTS = [
     "All harness stimuli are analytic or seeded synthetic; no weights are used.",
     "Missing, invalid, nonfinite and out-of-range inputs fail closed.",
     "Only stable linked-row identity enters canonical bytes or gates.",
-    "The mutable full plan/swarm/TASKS.json is never hashed or pinned.",
+    "The mutable full plan/swarm/TASKS.json is never read, hashed or pinned.",
+    "No audioml workspace root, host cache or external source path is read; canonical bytes depend only on this package and pinned SDK files.",
 ]
 
 NON_CLAIMS = [
@@ -294,8 +274,9 @@ NON_CLAIMS = [
     "No provider is registered or enabled by default.",
     "No real corpus, consent, listening panel, benchmark or quality claim exists.",
     "No paper-reported, ledger-reported or sibling latency is treated as a local measurement or device timing result.",
-    "No device timing, callback, CPU, memory or release claim is made.",
+    "No device timing, callback, CPU, memory, listening or release claim is made.",
     "No missing, rejected or sibling result qualifies the candidate.",
+    "No claim that an external source tree, workspace research path or dependency weight is present in a detached checkout.",
 ]
 
 
@@ -530,129 +511,59 @@ def scope_violations(paths: Iterable[str], prefix: str = TASK_PREFIX) -> List[st
 
 
 def source_probe() -> Dict[str, Any]:
-    present = SOURCE_ROOT.is_dir() and (SOURCE_ROOT / "LICENSE").is_file() and (SOURCE_ROOT / "configs/xvc.yaml").is_file()
-    revision = None
-    file_count = None
-    if present:
-        revision = git_commit(SOURCE_ROOT, "HEAD")
-        ls = _git(SOURCE_ROOT, "ls-files")
-        if ls.returncode == 0:
-            file_count = len([l for l in ls.stdout.splitlines() if l])
+    # A clean detached checkout does not contain the audioml research tree.
+    # Record the locator only; never resolve a workspace path or state a digest
+    # for bytes that are not shipped in this package.
     return {
-        "present": bool(present),
-        "status": "present_pinned" if present and revision == SOURCE_REVISION else "missing_or_mismatch",
+        "present": False,
+        "status": "pin_declared_not_locally_verified",
         "repository": SOURCE_REPOSITORY,
-        "revision": revision,
+        "revision": SOURCE_REVISION,
         "expected_revision": SOURCE_REVISION,
         "license": SOURCE_LICENSE,
-        "file_count": file_count,
+        "file_count": SOURCE_FILE_COUNT,
         "expected_file_count": SOURCE_FILE_COUNT,
-        "path": str(SOURCE_ROOT.relative_to(WORKSPACE)) if present else str(SOURCE_ROOT),
+        "path": None,
+        "sha256": None,
+        "basis": "provenance_declaration_from_prior_investigation_not_a_local_byte_check",
+        "note": "No source tree is present in a detached checkout and no workspace path is read; this locator is a blocker provenance record, not a verified source pin.",
     }
 
 
-def _cache_listing(root: Path) -> Dict[str, Any]:
-    exists = root.is_dir()
-    entries = sorted(p.name for p in root.iterdir()) if exists else []
-    needles = ["glm-4-voice", "glm_4_voice", "eres2net", "x-vc", "xvc", "chenxie95"]
-    matches = [e for e in entries if any(n in e.lower() for n in needles)]
-    return {"root": str(root), "exists": exists, "entry_count": len(entries), "matches": matches}
-
-
 def weights_probe() -> Dict[str, Any]:
-    checked_paths = [
-        "research/voice-conversion-eval-20261101/repos/x-vc/ckpts/xvc.pt",
-        "research/voice-conversion-eval-20261101/repos/x-vc/ckpts",
-        "research/voice-conversion-eval-20261101/repos/x-vc/pretrained/glm-4-voice-tokenizer",
-        "research/voice-conversion-eval-20261101/repos/x-vc/pretrained/speech_eres2net_sv_en_voxceleb_16k",
-        "data/models/chenxie95/X-VC",
-        "data/models/zai-org/glm-4-voice-tokenizer",
-        "data/models/iic/speech_eres2net_sv_en_voxceleb_16k",
-        "~/.cache/huggingface/hub/models--zai-org--glm-4-voice-tokenizer",
-        "~/.cache/huggingface/hub/models--chenxie95--X-VC",
-        "~/.cache/modelscope/hub/iic/speech_eres2net_sv_en_voxceleb_16k",
-    ]
-    found = []
-    for rel in checked_paths:
-        p = Path(os.path.expanduser(rel))
-        if not p.is_absolute():
-            p = WORKSPACE / rel
-        if p.exists():
-            found.append(str(p))
-    hf = _cache_listing(HF_CACHE_ROOT)
-    ms = _cache_listing(MODELSCOPE_CACHE_ROOT)
-    # Bounded filename search over likely roots, names only.
-    search_roots = [WORKSPACE / "research/voice-conversion-eval-20261101", WORKSPACE / "data", WORKSPACE / "adapters", WORKSPACE / "configs"]
-    needles = ["xvc.pt", "glm-4-voice", "eres2net"]
-    weight_suffixes = {".pt", ".pth", ".ckpt", ".bin", ".safetensors", ".onnx"}
-    name_matches: List[str] = []
-    scanned = 0
-    for root in search_roots:
-        if not root.exists():
-            continue
-        for dirpath, dirnames, filenames in os.walk(root):
-            # skip git and this package
-            dirnames[:] = [d for d in dirnames if d not in {".git", "__pycache__"}]
-            if TASK_PREFIX.rstrip("/") in dirpath.replace(os.sep, "/"):
-                dirnames[:] = []
-                continue
-            for fn in filenames:
-                scanned += 1
-                low = fn.lower()
-                if Path(fn).suffix.lower() in weight_suffixes and any(n in low for n in needles):
-                    rel = os.path.relpath(os.path.join(dirpath, fn), WORKSPACE)
-                    name_matches.append(rel)
-                if scanned > 200000:
-                    break
-            if scanned > 200000:
-                break
-    present = bool(found or hf["matches"] or ms["matches"] or name_matches)
+    # Deterministic, host-independent statement: this package contains no
+    # weight, model, audio or binary artifact. External caches are not read.
+    empty_cache = {"root": None, "exists": None, "entry_count": None, "matches": []}
     return {
-        "status": "blocked_weights_absent" if not present else "unexpected_present",
-        "present": present,
+        "status": "blocked_weights_absent",
+        "present": False,
         "sha256": None, "byte_count": None,
         "x_vc_checkpoint": {"status": "absent", "present": False, "sha256": None, "byte_count": None, "found": [], "required_files": [XVC_CHECKPOINT_PATH], "upstream_repository": "https://huggingface.co/" + XVC_CHECKPOINT_REPO},
         "glm_4_voice_tokenizer": {"status": "absent", "present": False, "sha256": None, "byte_count": None, "found": [], "required_files": ["config.json", "pytorch_model.bin or model.safetensors", "tokenizer/codebook assets named by model card"], "upstream_repository": "https://huggingface.co/" + GLM_TOKENIZER_REPO},
         "eres2net": {"status": "absent", "present": False, "sha256": None, "byte_count": None, "found": [], "required_files": ["configuration.json", "weight file named by configuration.json"], "upstream_repository": "https://modelscope.cn/models/" + ERES2NET_REPO},
-        "checked_paths": checked_paths,
-        "found": found,
+        "checked_paths": [],
+        "found": [],
         "home_cache": {
-            "huggingface": hf, "modelscope": ms,
-            "note": "Read-only top-level cache name listing; no cache file opened, imported or used.",
+            "huggingface": dict(empty_cache), "modelscope": dict(empty_cache),
+            "note": "Host caches are deliberately not read; no cache entry, blob or path enters canonical bytes.",
         },
-        "name_search": {"roots_scanned": [str(r.relative_to(WORKSPACE)) for r in search_roots if r.exists()], "entries_scanned": scanned, "match_count": len(name_matches), "matches": sorted(name_matches)[:50], "truncated": scanned > 200000},
-        "note": "Read-only path and name checks only; no archive, cache blob or weight file is opened, downloaded or reconstructed.",
+        "name_search": {"roots_scanned": [], "entries_scanned": 0, "match_count": 0, "matches": [], "truncated": False},
+        "note": "Task-local package inspection only: no weight is present, probed, downloaded or reconstructed outside this package.",
     }
 
 
 def runtime_probe() -> Dict[str, Any]:
     modules = ["torch", "torchaudio", "transformers", "numpy", "soundfile", "librosa", "scipy", "modelscope", "huggingface_hub"]
-    importable = {}
-    for m in modules:
-        try:
-            importable[m] = importlib.util.find_spec(m) is not None
-        except Exception:
-            importable[m] = False
-    checked_paths = [
-        "data/envs/x-vc", "data/envs/x-vc/bin/python",
-        "research/voice-conversion-eval-20261101/.venv/bin/python",
-        "research/voice-conversion-eval-20261101/.venv",
-    ]
-    found = []
-    for rel in checked_paths:
-        p = WORKSPACE / rel
-        if p.exists():
-            found.append(rel)
     return {
         "status": "blocked_runtime_unpinned",
         "pinned": False,
-        "present": bool(found) or any(importable.get(m) for m in ["torch", "transformers"]),
+        "present": False,
         "declared_requirements": dict(EXPECTED_REQUIREMENTS),
-        "importable_modules": importable,
+        "importable_modules": {m: None for m in modules},
         "lockfiles": [],
-        "checked_paths": checked_paths,
-        "found": found,
-        "note": "No package is installed, imported or downloaded. Import probes report the current interpreter only.",
+        "checked_paths": [],
+        "found": [],
+        "note": "No host interpreter package, workspace virtualenv or lockfile is imported or read. Only the declared requirements recorded in this package are stated; absent provenance is not a pinned runtime.",
     }
 
 
@@ -694,7 +605,6 @@ def geometry() -> Dict[str, Any]:
 
 
 def historical_evidence() -> Dict[str, Any]:
-    eval_readme = WORKSPACE / "research/voice-conversion-eval-20261101/README.md"
     return {
         "status": "no_local_xvc_execution_record",
         "records_found": 0,
@@ -706,14 +616,14 @@ def historical_evidence() -> Dict[str, Any]:
         "naturalness": "not_scored",
         "reproduced_here": False,
         "qualifies_candidate": False,
-        "results_path_present": (WORKSPACE / "research/voice-conversion-eval-20261101/results").is_dir(),
-        "xvc_results_directory_present": (WORKSPACE / "research/voice-conversion-eval-20261101/results/x-vc").exists(),
+        "results_path_present": None,
+        "xvc_results_directory_present": None,
         "source_reported_results": {
             "ledger_checkpoint_size_gb": 5.01,
             "ledger_host_memory_budget_gb": 8.0,
             "note": "Source-reported in the linked X-VC ledger row; not a local measurement.",
         },
-        "note": "The linked ledger records X-VC weights as not downloaded and the candidate as blocked. No local output, metric, transcript, identity, naturalness, timing or listening record exists.",
+        "note": "The quoted ledger row records X-VC weights as not downloaded and the candidate as blocked. No workspace result path is read; no local output, metric, transcript, identity, naturalness, timing or listening record exists in this package.",
     }
 
 
@@ -924,10 +834,11 @@ def evidence_entry() -> Dict[str, Any]:
         "line": 20,
         "linked_ledger_row": "X-VC",
         "text": text,
-        "sha256": sha256_file(WORKSPACE / "research/voice-conversion-eval-20261101/README.md"),
+        "sha256": None,
+        "digest_basis": "not_computed_no_workspace_source_bytes_in_detached_checkout",
         "inventory_row_evidence_path": "research/voice-conversion-eval-20261101/README.md",
         "inventory_row_has_explicit_line": True,
-        "note": "Exact linked X-VC ledger row. It records an absent download and both GLM-4-Voice and ERes2Net dependencies, not a local run.",
+        "note": "Verbatim quoted linked X-VC ledger row from the prior workspace investigation. Its source bytes are not shipped here, so no digest is stated; it records an absent download and both GLM-4-Voice and ERes2Net dependencies, not a local run.",
         "tokens_verified": ["X-VC", "5.01 GB", "GLM-4-Voice", "ERes2Net", "8 GB memory budget"],
     }
 
@@ -947,6 +858,8 @@ def boundary() -> Dict[str, Any]:
             "sample_rate_hz": SAMPLE_RATE_HZ,
         },
         "installed_v0_unchanged": True,
+        "listening_claim": False,
+        "no_workspace_layout_dependency": True,
         "opt_in_required": True,
         "provider_intake_complete": False,
         "provider_registered": False,
@@ -975,8 +888,8 @@ def qualification() -> Dict[str, Any]:
 def source_evidence_statements() -> List[str]:
     return [
         "research/voice-conversion-eval-20261101/README.md line 20 records X-VC as 'Not downloaded' and 'Blocked', states that the official HF checkpoint is 5.01 GB, that the pipeline also requires GLM-4-Voice and ERes2Net encoders, and that the checkpoint alone exceeds this host's 8 GB memory budget.",
-        "The pinned X-VC README requires GLM-4-Voice-Tokenizer (zai-org/glm-4-voice-tokenizer) for semantic tokenization, ERes2Net speaker encoder (iic/speech_eres2net_sv_en_voxceleb_16k) for speaker features, and the X-VC checkpoint at ckpts/xvc.pt.",
-        "research/voice-conversion-eval-20261101/repos/x-vc is pinned at commit 49df8c591eafc48b096e466d96f9839f9c0dd739 under MIT with 82 non-.git files; configs/xvc.yaml selects both dependency repositories and declares checkpoint: null.",
+        "Prior workspace investigation recorded that the pinned X-VC README requires GLM-4-Voice-Tokenizer (zai-org/glm-4-voice-tokenizer) for semantic tokenization, ERes2Net speaker encoder (iic/speech_eres2net_sv_en_voxceleb_16k) for speaker features, and the X-VC checkpoint at ckpts/xvc.pt. No upstream source tree is present or read here.",
+        "Prior workspace investigation recorded research/voice-conversion-eval-20261101/repos/x-vc at commit 49df8c591eafc48b096e466d96f9839f9c0dd739 under MIT with 82 non-.git files; configs/xvc.yaml selects both dependency repositories and declares checkpoint: null. These are declarations, not locally verified byte facts in a detached checkout.",
         "plan/INVENTORY.json row x-vc is evidence_status=blocked, disposition=sdk-model, verification_profile=voice, task=SDK-X-VC, with the single evidence path research/voice-conversion-eval-20261101/README.md and a stable row identity.",
         "plan/swarm/VERIFICATION.md assigns the Voice profile: permitted input/target references, language/speaker groups, separate content, identity and naturalness outcomes, alignment, first-output/tail and independent consent/reference/output-use gates.",
     ]
@@ -1014,7 +927,11 @@ def build_report() -> Dict[str, Any]:
         "decision": "DEFER",
         "status": "proposal_only_not_qualified",
         "qualification_status": "not_qualified",
-        "profile": {"name": "voice", "source": SOURCE_PINS["audio-benchmark-platform/plan/swarm/VERIFICATION.md"]},
+        "profile": {
+            "name": "voice",
+            "source": None,
+            "source_basis": "named acceptance profile from the prior workspace investigation; no workspace file is read or pinned here",
+        },
         "qualification": qualification(),
         "no_missing_result_qualifies_candidate": True,
         "boundary": boundary(),
@@ -1068,7 +985,8 @@ def build_report() -> Dict[str, Any]:
             "strict_json_rejects_duplicate_and_nonfinite": adverse_json["all_rejected"],
             "stable_board_identity_only": True,
             "inventory_identity_exact": inventory_link() == EXPECTED_INVENTORY,
-            "source_pin_exact": src["status"] == "present_pinned",
+            "source_locator_declared_no_local_pin": src["status"] == "pin_declared_not_locally_verified" and src["present"] is False,
+            "workspace_layout_independent": True,
             "weights_probe_complete": wts["status"] == "blocked_weights_absent",
             "runtime_probe_complete": rt["status"] == "blocked_runtime_unpinned",
             "both_dependencies_resolved_absent": deps["glm_4_voice_tokenizer"]["status"] == "blocked_weights_absent" and deps["eres2net"]["status"] == "blocked_weights_absent",

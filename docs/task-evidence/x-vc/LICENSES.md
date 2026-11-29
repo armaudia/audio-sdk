@@ -11,12 +11,12 @@ sidecars).
 
 ## Pinned upstream source reference
 
-The package references the pinned X-VC source checkout
-`research/voice-conversion-eval-20261101/repos/x-vc` at commit
-`49df8c591eafc48b096e466d96f9839f9c0dd739` (Jerrister/X-VC). Its `LICENSE`
-file is MIT; the pinned digest is recorded in `SOURCES.sha256` and
-`report.json`. No upstream source, weight, or runtime file is copied into this
-package.
+The package records a provenance locator for X-VC at commit
+`49df8c591eafc48b096e466d96f9839f9c0dd739` (Jerrister/X-VC, MIT) from the prior
+workspace investigation. The source tree is not present in a detached checkout
+and is not read here, so no source digest is stated and no `source:` pin appears
+in `SOURCES.sha256`. No upstream source, weight, or runtime file is copied into
+this package.
 
 ## Absent assets
 

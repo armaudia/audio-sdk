@@ -24,14 +24,21 @@ import reference
 
 HERE = Path(__file__).resolve().parent
 SDK_ROOT = HERE.parents[2]
-WORKSPACE = HERE.parents[5]
 REPORT_PATH = HERE / "report.json"
 SIDECAR_PATH = HERE / "report.json.sha256"
 CONTRACT_PATH = HERE / "contract.json"
 SOURCES_PATH = HERE / "SOURCES.sha256"
-BOARD_PATH = WORKSPACE / "audio-benchmark-platform/plan/swarm/TASKS.json"
 TASK_PREFIX = reference.TASK_PREFIX
 SPDX_NEEDLE = "SPDX-License-" "Identifier: Apache-2.0"
+# Constructed at runtime so this check does not trip over its own literals.
+WORKSPACE_PATTERNS = (
+    "WORKSPACE" + " =",
+    "parents" + "[5]",
+    "BOARD" + "_PATH",
+    "AUDIOML" + "_WORKSPACE",
+    "AUDIOML" + "_ROOT",
+    "Path.home" + "()",
+)
 TASK_ID = reference.TASK
 COMPONENT = reference.COMPONENT
 GATE_IDS = ["RG-0" + str(n) for n in range(1, 9)]
@@ -127,10 +134,12 @@ def check_contract(contract: Dict[str, Any], report: Dict[str, Any], problems: L
     check(b.get("real_corpus_or_weights") is False, "real corpus/weights claimed", problems)
     check(b.get("benchmark_claim") is False, "benchmark claim", problems)
     check(b.get("release_claim") is False, "release claim", problems)
+    check(b.get("listening_claim") is False, "listening claim", problems)
+    check(b.get("no_workspace_layout_dependency") is True, "workspace layout dependency not excluded", problems)
     check(b.get("format") == {"sample_rate_hz": 16000, "channels": 1, "sample_format": "float32", "frame_samples": 160}, "v0 format mismatch", problems)
     blocker = contract.get("upstream_blocker", {})
     check(blocker.get("status") == "blocked_weights_and_runtime_absent", "upstream blocker status mismatch", problems)
-    check((blocker.get("source") or {}).get("status") == "present_pinned", "source not present_pinned", problems)
+    check((blocker.get("source") or {}).get("status") == "pin_declared_not_locally_verified", "source provenance status mismatch", problems)
     weights = blocker.get("weights") or {}
     check(weights.get("status") == "absent", "weights not absent", problems)
     for k in WEIGHT_KEYS:
@@ -159,8 +168,10 @@ def check_report(report: Dict[str, Any], problems: List[str]) -> None:
     q = report.get("qualification", {})
     check(q.get("status") == "not_qualified" and q.get("readiness") == "incomplete" and q.get("candidate_qualified") is False, "report qualification mismatch", problems)
     check(report.get("profile", {}).get("name") == "voice", "profile not voice", problems)
+    check(report.get("profile", {}).get("source") is None, "profile states an unverifiable workspace digest", problems)
     src = report.get("source_probe", {})
-    check(src.get("status") == "present_pinned" and src.get("present") is True, "source probe mismatch", problems)
+    check(src.get("status") == "pin_declared_not_locally_verified" and src.get("present") is False, "source probe mismatch", problems)
+    check(src.get("sha256") is None and src.get("path") is None, "source probe states an unverifiable path or digest", problems)
     check(src.get("revision") == reference.SOURCE_REVISION, "source revision mismatch", problems)
     check(src.get("license") == "MIT", "source license mismatch", problems)
     wts = report.get("weights_probe", {})
@@ -175,7 +186,10 @@ def check_report(report: Dict[str, Any], problems: List[str]) -> None:
     check(hc.get("matches") == [] and mc.get("matches") == [], "dependency cache match appeared", problems)
     rt = report.get("runtime_probe", {})
     check(rt.get("status") == "blocked_runtime_unpinned" and rt.get("pinned") is False, "runtime probe mismatch", problems)
-    check(not any((rt.get("importable_modules") or {}).get(m) for m in ["torch", "torchaudio", "transformers"]), "runtime module unexpectedly importable", problems)
+    check(all(v is None for v in (rt.get("importable_modules") or {}).values()), "runtime probe depends on host interpreter state", problems)
+    check(rt.get("checked_paths") == [] and rt.get("found") == [], "runtime probe states an external path", problems)
+    entry = report.get("evidence_entry", {})
+    check(entry.get("sha256") is None, "evidence entry states an unverifiable workspace digest", problems)
     geom = report.get("geometry", {})
     check(geom.get("semantic_tokenizer_repository") == reference.GLM_TOKENIZER_REPO, "geometry tokenizer mismatch", problems)
     check(geom.get("speaker_embedding_dim") == 192 and geom.get("semantic_feature_width") == 1280, "geometry dims mismatch", problems)
@@ -216,12 +230,8 @@ def check_pins(contract: Dict[str, Any], report: Dict[str, Any], problems: List[
     check(pins.get("report.json") == sha256_file(REPORT_PATH), "report pin mismatch", problems)
     sidecar = SIDECAR_PATH.read_text(encoding="ascii")
     check(sidecar == (sha256_file(REPORT_PATH) + "  report.json\n"), "report sidecar mismatch", problems)
-    for path, digest in report.get("source_pins", {}).items():
-        target = WORKSPACE / path
-        check(target.is_file(), "missing source pin target: " + path, problems)
-        if target.is_file():
-            check(sha256_file(target) == digest, "source pin mismatch: " + path, problems)
-        check(path != "audio-benchmark-platform/plan/swarm/TASKS.json", "mutable TASKS.json pinned", problems)
+    check(report.get("source_pins", {}) == {}, "workspace source pins must be empty in a detached checkout", problems)
+    check("  source:" not in SOURCES_PATH.read_text(encoding="utf-8"), "workspace source pin appears in SOURCES", problems)
     for path, digest in report.get("boundary_pins", {}).items():
         target = SDK_ROOT / path
         check(target.is_file(), "missing boundary pin target: " + path, problems)
@@ -241,19 +251,15 @@ def check_pins(contract: Dict[str, Any], report: Dict[str, Any], problems: List[
     return len(pins) + len(report.get("source_pins", {})) + len(report.get("boundary_pins", {}))
 
 
-def check_board(contract: Dict[str, Any], report: Dict[str, Any], problems: List[str]) -> None:
-    board = strict_load(BOARD_PATH)
-    check(isinstance(board, dict) and isinstance(board.get("tasks"), list), "TASKS.json shape invalid", problems)
-    rows = [row for row in board.get("tasks", []) if isinstance(row, dict) and row.get("id") == TASK_ID]
-    check(len(rows) == 1, "linked task row missing/duplicated", problems)
-    if len(rows) != 1:
-        return
-    stable = {k: rows[0].get(k if k != "task_id" else "id") for k in reference.LINK_FIELDS}
-    check(stable == EXPECTED_LINK, "stable linked-row identity changed", problems)
-    check(report.get("board_links") == [stable], "report board projection mismatch", problems)
-    expected = sha256_bytes(canonical_bytes([stable]))
-    check(report.get("board_link_projection_sha256") == expected, "board projection digest mismatch", problems)
-    check(contract.get("board_links") == [stable] and contract.get("board_link_projection_sha256") == expected, "contract board projection mismatch", problems)
+def check_board_projection(contract: Dict[str, Any], report: Dict[str, Any], problems: List[str]) -> None:
+    # The mutable board file is never read. Only the stable linked-row identity
+    # projected into the package is checked, so a detached checkout has no board
+    # dependency and no mutable board bytes can change canonical evidence.
+    links, digest = reference.board_link_projection()
+    check(links == [EXPECTED_LINK], "embedded stable linked-row identity changed", problems)
+    check(report.get("board_links") == [EXPECTED_LINK], "report board projection mismatch", problems)
+    check(report.get("board_link_projection_sha256") == digest, "board projection digest mismatch", problems)
+    check(contract.get("board_links") == [EXPECTED_LINK] and contract.get("board_link_projection_sha256") == digest, "contract board projection mismatch", problems)
     for mutable in ("status", "owner", "review", "handoff", "claim", "history", "blocked_reason"):
         check(mutable in report.get("board_mutable_fields_excluded", []), "mutable field not excluded: " + mutable, problems)
 
@@ -285,11 +291,18 @@ def check_licensing(problems: List[str]) -> None:
 
 def check_absent(problems: List[str]) -> None:
     src = reference.source_probe()
-    check(src.get("present") is True and src.get("status") == "present_pinned", "pinned X-VC source not present", problems)
+    check(src.get("present") is False and src.get("status") == "pin_declared_not_locally_verified", "source probe is not layout independent", problems)
     wts = reference.weights_probe()
     check(wts.get("present") is False, "dependency weight appeared; blocker package must be revisited", problems)
     rt = reference.runtime_probe()
     check(rt.get("pinned") is False, "pinned runtime appeared; blocker package must be revisited", problems)
+
+
+def check_workspace_independence(problems: List[str]) -> None:
+    for name in ("reference.py", "run.py", "verify.py", "test_reference.py"):
+        text = (HERE / name).read_text(encoding="utf-8")
+        for pattern in WORKSPACE_PATTERNS:
+            check(pattern not in text, "workspace dependency pattern in " + name + ": " + pattern, problems)
 
 
 def check_reproduction(report_payload: bytes, problems: List[str]) -> bool:
@@ -363,10 +376,11 @@ def main() -> int:
         check_contract(contract, report, problems)
         pins_checked = check_pins(contract, report, problems)
         check_report(report, problems)
-        check_board(contract, report, problems)
+        check_board_projection(contract, report, problems)
         check_inventory(report, problems)
         check_licensing(problems)
         check_absent(problems)
+        check_workspace_independence(problems)
         reproduction_ok = check_reproduction(report_payload, problems)
         repeats = check_cold_starts(problems)
         check_git_scope(problems)
@@ -382,7 +396,7 @@ def main() -> int:
         print("verification_failed=" + str(len(problems)))
         return 1
     print("pins_ok=" + str(pins_checked) + " reproduction_ok=" + str(int(reproduction_ok)) + " repeats_ok=" + str(repeats) +
-          " semantics_ok=1 boundary_ok=1 licensing_ok=1 git_scope_ok=1 absent_source_weights_ok=1")
+          " semantics_ok=1 boundary_ok=1 licensing_ok=1 git_scope_ok=1 absent_source_weights_ok=1 workspace_independent_ok=1")
     return 0
 
 
