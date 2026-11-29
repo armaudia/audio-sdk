@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
+# SPDX-License-Identifier: Apache-2.0
+# SHA-256 pins for SDK-PIPE-VOICE; worktree: paths are SDK-checkout-relative.
+# Mutable full board file is not pinned or hashed.
+# No model, weight, runtime, audio, consent or cohort byte is pinned.
+5d19d915dc107e3c96a2b7ae26abb1597678b353a93a4a5e96630c250866d16c  docs/task-evidence/pipe-voice/LICENSES.md
+9fd4be5ddf2de25d6af8374e79efadd16998fe4f6d6845a25ac0d9684f785bea  docs/task-evidence/pipe-voice/README.md
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-voice/SOURCES.sha256.license
+fbff50eebb0bb7fe6f9652e1c3173c6cc3ec78e758a90fc6f3db0c078ff61885  docs/task-evidence/pipe-voice/contract.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-voice/contract.json.license
+ab67f797b99f84cca537138ddb5f6af1dc94cfcc0b71ad1e3d35f3b5b4820810  docs/task-evidence/pipe-voice/reference.py
+7569fd848005c959b67992ca62236b292ce6f69fec7b7b7cebc1fde6bc853a98  docs/task-evidence/pipe-voice/report.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-voice/report.json.license
+cf45cab37a7892687ed2124c212b3bcba341c155399c8249c79df38914b0e72a  docs/task-evidence/pipe-voice/report.json.sha256
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/pipe-voice/report.json.sha256.license
+d629f43bc3548ded3c81b3b41aaf771cbfe3dcd5d990bcdd91ae7d03a5276fda  docs/task-evidence/pipe-voice/run.py
+bd4e0367f4b3fbd16fb85a1836a1a16d314d1b4c39f598d410070de7cbce73f2  docs/task-evidence/pipe-voice/test_reference.py
+037aadedd965280d2c0993d728c17b1302ca4256ce1a19b20de89e34327cb556  docs/task-evidence/pipe-voice/verify.py
+ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415  worktree:.github/workflows/ci.yml
+6fee1576bf3517cf8aa2a9f963988ea7aac41e16d32df506336a0ee408a4ebfc  worktree:.github/workflows/release.yml
+af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04  worktree:CMakeLists.txt
+f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69  worktree:CONTRACTS.md
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  worktree:LICENSES/Apache-2.0.txt
+c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  worktree:REUSE.toml
+f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  worktree:api/include/audio_sdk/provider_v0.h
+a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  worktree:api/include/audio_sdk/session_v0.h
+2d290305026b587bf25c640f61cc4fbd2b18d88d8bc2408eebeeefd5c3e8fbe8  worktree:docs/task-evidence/meanvc2/README.md
+4022d4859b0e4ad02dacaf6028f6406d257bfa901640c774b40418aa69e1f81a  worktree:docs/task-evidence/meanvc2/contract.json
+28b6ba69335d2880ccdd66e5388e1808fd3f27e526a776c278a6c74f5002dbab  worktree:docs/task-evidence/meanvc2/report.json
+ee0900e6ccb51579f9aebccb0c1bedda413e65b1656fb53c6477e0251527d0c9  worktree:docs/task-evidence/peak-limiter-reference/README.md
+8a640ecdb7467fb879bfa0a4cc5346920e505932258db0c410a1efd22e9035bb  worktree:docs/task-evidence/pipe-receive/report.json
+6790bf8694ce72c98770308cb57d44a4f0c8d6b99b0444cb4bc46388e87f54b3  worktree:docs/task-evidence/seed-vc-25m/README.md
+b5f371cf3320cd5cdcb138b9a1140b6be44101e7ac8de92e9e02a61177adb9a4  worktree:docs/task-evidence/seed-vc-25m/contract.json
+bb1f31305e6f5ff3d771fd96f2d4743823080d66d48470ab5a9c93f40d5fa7a9  worktree:docs/task-evidence/seed-vc-25m/report.json
+64d229ef4bc1c11b007eb4fd828846c57121467e7e530a0fd45e135507f9bc9f  worktree:scripts/ci.py
