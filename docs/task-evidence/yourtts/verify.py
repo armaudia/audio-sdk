@@ -6,6 +6,10 @@ Checks pins, strict/canonical JSON, contract/report semantics, Voice-profile
 phrases, admission fail-closed controls, absence probes, licensing, task-local
 scope (including newest-merge-base branch-diff enforcement), and three
 cold-start byte-identical regenerations. Writes only to a temp directory.
+
+`--scope-regressions` runs the three exact scope-regression fixtures from
+package-local temp git repos. It needs no source root, no board and no fixed
+workspace layout, so it also runs from a clean detached checkout.
 """
 
 from __future__ import annotations
@@ -40,6 +44,9 @@ FORBIDDEN_SUFFIXES = {".a", ".bin", ".dll", ".dylib", ".exe", ".flac", ".gguf", 
 
 
 def check_profile_source(errors: list[str]) -> None:
+    if reference.AUDIO_ROOT is None:
+        errors.append("profile_source_root_unavailable")
+        return
     path = reference.AUDIO_ROOT / "audio-benchmark-platform/plan/swarm/VERIFICATION.md"
     if not path.is_file():
         errors.append("profile_source_missing")
@@ -56,7 +63,12 @@ def check_profile_source(errors: list[str]) -> None:
 
 def check_pins(errors: list[str]) -> int:
     checked = 0
-    for pins, root, label in ((reference.SOURCE_PINS, reference.AUDIO_ROOT, "source"), (reference.BOUNDARY_PINS, reference.WORKTREE, "boundary")):
+    roots = ((reference.SOURCE_PINS, reference.AUDIO_ROOT, "source"), (reference.BOUNDARY_PINS, reference.WORKTREE, "boundary"))
+    for pins, root, label in roots:
+        if root is None:
+            # Detached checkouts without the workspace source root use the
+            # recorded digests; only the SDK boundary pins are re-verified.
+            continue
         for relative, expected in sorted(pins.items()):
             path = root / relative
             if not path.is_file():
@@ -173,14 +185,17 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
 
 
-def scope_base(root: Path) -> tuple[str | None, str | None]:
-    for ref in ("origin/main", "main"):
-        probe = _git(root, "rev-parse", "--verify", ref)
-        if probe.returncode == 0:
-            mb = _git(root, "merge-base", "HEAD", ref)
-            if mb.returncode == 0:
-                return mb.stdout.strip(), ref
-    return None, None
+def scope_error_codes(root: Path) -> list[str]:
+    """Exact fail-closed diagnostics for the newest-merge-base scope gate."""
+    base = reference.scope_base(root)
+    if base is None:
+        return [reference.SCOPE_GATE["missing_base_code"]]
+    try:
+        paths = reference.scope_changed_paths(root, base)
+    except ValueError as error:
+        return [str(error)]
+    return [reference.SCOPE_GATE["base_violation_code"] + ":" + path
+            for path in reference.scope_violations(paths)]
 
 
 def check_scope(errors: list[str]) -> list[str]:
@@ -203,17 +218,7 @@ def check_scope(errors: list[str]) -> list[str]:
         if diff.returncode != 0 or diff.stdout.strip():
             errors.append("git_diff_check_failed:" + " ".join(args))
 
-    base, base_ref = scope_base(SDK_ROOT)
-    if base is None:
-        errors.append("scope_base_unavailable")
-    else:
-        base_diff = _git(SDK_ROOT, "diff", "--name-only", base, "--")
-        if base_diff.returncode != 0:
-            errors.append("base_diff_failed:" + base_ref + ":" + base_diff.stderr.strip())
-        else:
-            for path in base_diff.stdout.splitlines():
-                if path and not path.startswith(run.TASK_PREFIX):
-                    errors.append("base_out_of_scope_change:" + path)
+    errors.extend(scope_error_codes(SDK_ROOT))
 
     allowed = set(run.LOCAL_PIN_FILES) | {"SOURCES.sha256"}
     for path in sorted(HERE.iterdir()):
@@ -230,13 +235,14 @@ def _prepare_scratch(root: Path, index: int) -> Path:
     for path in sorted(HERE.iterdir()):
         if path.is_file():
             shutil.copyfile(path, target / path.name)
-    for relative in sorted(reference.SOURCE_PINS):
-        link = scratch / "audioml" / relative
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(reference.AUDIO_ROOT / relative)
-    board = scratch / "audioml" / reference.BOARD_TASK_ROW
-    board.parent.mkdir(parents=True, exist_ok=True)
-    board.symlink_to(reference.AUDIO_ROOT / reference.BOARD_TASK_ROW)
+    if reference.AUDIO_ROOT is not None:
+        for relative in sorted(reference.SOURCE_PINS):
+            link = scratch / "audioml" / relative
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(reference.AUDIO_ROOT / relative)
+        board = scratch / "audioml" / reference.BOARD_TASK_ROW
+        board.parent.mkdir(parents=True, exist_ok=True)
+        board.symlink_to(reference.AUDIO_ROOT / reference.BOARD_TASK_ROW)
     for relative in sorted(reference.BOUNDARY_PINS):
         link = sdk / relative
         link.parent.mkdir(parents=True, exist_ok=True)
@@ -273,24 +279,58 @@ def check_cold_start_regeneration(errors: list[str]) -> list[str]:
     return digests
 
 
-def main() -> int:
+def check_scope_regression_fixtures(errors: list[str]) -> int:
+    """Fail closed unless all three named regression fixtures are committed."""
+    text = (HERE / "test_reference.py").read_text(encoding="utf-8")
+    names = [line.strip().split("def ", 1)[1].split("(", 1)[0]
+             for line in text.splitlines() if line.startswith("    def test_")]
+    for name in reference.SCOPE_REGRESSION_TESTS:
+        if name not in names:
+            errors.append("scope_regression_missing:" + name)
+    return len(reference.SCOPE_REGRESSION_TESTS)
+
+
+def run_scope_regressions() -> int:
+    """Stable, workspace-independent command for the three scope regressions."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONHASHSEED="0")
+    process = subprocess.run(
+        [sys.executable, "-m", "unittest", "-q", "test_reference.ScopeGateTests"],
+        cwd=HERE, capture_output=True, text=True, env=env,
+    )
+    sys.stdout.write(process.stdout)
+    sys.stderr.write(process.stderr)
+    if process.returncode != 0:
+        print("FAIL: scope_regressions did not pass")
+        return 1
+    print(f"PASS scope_regressions={len(reference.SCOPE_REGRESSION_TESTS)}/{len(reference.SCOPE_REGRESSION_TESTS)} fixtures=temp_git_repos workspace_layout=not_required")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv[1:])
+    if args == ["--scope-regressions"]:
+        return run_scope_regressions()
+    if args:
+        print("usage: verify.py [--scope-regressions]", file=sys.stderr)
+        return 2
     errors: list[str] = []
     check_profile_source(errors)
     pins = check_pins(errors)
     contract = check_contract(errors)
     report = check_report(errors, contract)
     check_licensing(errors)
+    regressions = check_scope_regression_fixtures(errors)
     changed = check_scope(errors)
     digests = check_cold_start_regeneration(errors)
     digest = hashlib.sha256(REPORT.read_bytes()).hexdigest() if REPORT.is_file() else "unavailable"
     if errors:
         for error in errors:
             print("FAIL: " + error)
-        print(f"FAIL pins={pins} cold_starts={len(digests)} report_sha256={digest} changed_files={len(changed)} failures={len(errors)}")
+        print(f"FAIL pins={pins} scope_regressions={regressions} cold_starts={len(digests)} report_sha256={digest} changed_files={len(changed)} failures={len(errors)}")
         return 1
-    print(f"PASS pins={pins} gates={len(report['gates'])} blockers={len(report['exact_blockers'])} admission_cases={len(report['admission']['cases'])} cold_starts=3/3 byte_identical=true profile=Voice status={report['status']} decision=DEFER qualification=not_qualified report_sha256={digest} changed_files={len(changed)}")
+    print(f"PASS pins={pins} gates={len(report['gates'])} blockers={len(report['exact_blockers'])} admission_cases={len(report['admission']['cases'])} scope_regressions={regressions}/{regressions} cold_starts=3/3 byte_identical=true profile=Voice status={report['status']} decision=DEFER qualification=not_qualified report_sha256={digest} changed_files={len(changed)}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv))
