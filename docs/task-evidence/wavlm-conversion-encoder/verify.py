@@ -124,7 +124,7 @@ def check_report(report: dict[str, Any], errors: list[str]) -> None:
 
 
 def check_inventory(errors: list[str]) -> None:
-    path = reference.WORKSPACE / "audio-benchmark-platform/plan/INVENTORY.json"
+    path = reference.source_pin_path("audio-benchmark-platform/plan/INVENTORY.json")
     try:
         data = reference.strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError) as error:
@@ -147,7 +147,7 @@ def check_inventory(errors: list[str]) -> None:
 def check_pins(errors: list[str]) -> int:
     count = 0
     for path, digest in sorted(reference.SOURCE_PINS.items()):
-        target = reference.WORKSPACE / path
+        target = reference.source_pin_path(path)
         check(target.is_file() and reference.sha256_file(target) == digest, "source_pin:" + path, errors)
         count += 1
     for path, digest in sorted(reference.BOUNDARY_PINS.items()):
@@ -165,6 +165,7 @@ def check_pins(errors: list[str]) -> int:
             *[("source:" + name, digest) for name, digest in reference.SOURCE_PINS.items()],
             *[("sdk:" + name, digest) for name, digest in reference.BOUNDARY_PINS.items()],
             *[(reference.TASK_PREFIX + name, reference.sha256_file(HERE / name)) for name in reference._local_manifest_paths()],
+            *[(reference.TASK_PREFIX + name, reference.sha256_file(HERE / name)) for name in reference._source_manifest_paths()],
             (reference.TASK_PREFIX + "README.md", reference.sha256_file(HERE / "README.md")),
         )
     ]
@@ -173,7 +174,7 @@ def check_pins(errors: list[str]) -> int:
         check(sorted(rows) == sorted(expected_rows), "sources_rows", errors)
     for digest, path in rows:
         if path.startswith("source:"):
-            target = reference.WORKSPACE / path[len("source:"):]
+            target = reference.source_pin_path(path[len("source:"):])
         elif path.startswith("sdk:"):
             target = reference.SDK_ROOT / path[len("sdk:"):]
         else:
@@ -209,13 +210,15 @@ def check_license(errors: list[str]) -> None:
 
 
 def check_no_prohibited_artifacts(errors: list[str]) -> None:
-    allowed = set(reference.EXPECTED_DIR_FILES)
+    allowed = set(reference.LOCAL_FILES) | {"SOURCES.sha256"} | set(reference._source_manifest_paths())
     for path in sorted(HERE.rglob("*")):
         rel = path.relative_to(HERE).as_posix()
         if path.is_dir():
             continue
         if rel not in allowed:
             errors.append("unexpected_file:" + rel)
+        if rel.startswith("source-pins/"):
+            continue
         if path.suffix.lower() in reference.PROHIBITED_SUFFIXES:
             errors.append("prohibited_suffix:" + rel)
         if path.name == "__pycache__" or "/__pycache__/" in ("/" + rel):

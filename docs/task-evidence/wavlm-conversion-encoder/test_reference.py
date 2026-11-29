@@ -22,7 +22,7 @@ class StaticEvidenceTests(unittest.TestCase):
         self.assertEqual(reference.TASK, "SDK-WAVLM-CONVERSION-ENCODER")
         self.assertEqual(reference.COMPONENT, "wavlm-conversion-encoder")
         self.assertEqual(reference.MODE, "feasibility")
-        self.assertEqual(reference.BASE_COMMIT, "b50134a300d1daf9cafdded23aa2e511d1cefda9")
+        self.assertEqual(reference.BASE_COMMIT, "b76f0788c22a613b60f11d2084f9dc979aaccb04")
         self.assertEqual(reference.REQUIRED_INTERPRETER, "3.12.16")
         self.assertEqual(reference.TASK_PREFIX, "docs/task-evidence/wavlm-conversion-encoder/")
 

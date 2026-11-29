@@ -66,8 +66,9 @@ or handoff changes. This package keeps adapter/provider OFF/unregistered.
 
 ## Pinned inputs
 
-`source:` paths are relative to the `audioml` workspace; `sdk:` paths are
-relative to this SDK worktree.
+`source:` paths are pinned as task-local snapshot files under
+`source-pins/` so the package can be verified from an isolated detached
+checkout. `sdk:` paths are relative to this SDK worktree.
 
 <!-- digest-table: source -->
 | Pin | SHA-256 |
@@ -99,16 +100,26 @@ relative to this SDK worktree.
 | --- | --- | ---: |
 | `LICENSES.md` | `7bea6e99d44775c3c31970989479ad9c5265d6319039bc84b2ef8edf3dc772ea` | 262 |
 | `SOURCES.sha256.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
-| `contract.json` | `8fceefdde41e983bb55beb01b008e5d8c098ff3625a0a6e9c3c6736f5d4af891` | 15580 |
+| `contract.json` | `d00f5b9e9699a2025891faadfd71249a1a4165e971c4d98e1e297746178adf94` | 15580 |
 | `contract.json.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
-| `reference.py` | `4df3e895d29fe6da0fc5297af90334d088e5cc086868f75ce135854c3b66c361` | 35657 |
-| `report.json` | `a55c01e794616feb83dcd855fe82e7c4061b0a02fadd4bb876198b1797c770b5` | 16474 |
+| `reference.py` | `a6ba2fc34478cac2bedbd170fe077e334ff69bf2c921f2d6bb3e58ffee052140` | 38214 |
+| `report.json` | `631b44cad142bbfd4a6c0f9b874d80bf91fef66113c79789601a3b7e08f15d2e` | 16474 |
 | `report.json.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
-| `report.json.sha256` | `90479eb1d926edd834c167c9f2ccba8dbf03528554f1bc4f085dad4dff1515d7` | 78 |
+| `report.json.sha256` | `7fa5ae267dd29dc9184f3357ca3d257ac9208e399faa1d15b520a2b58cc9a835` | 78 |
 | `report.json.sha256.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
 | `run.py` | `95492f275a9f1e4f34d7e013a1779822d7e6c59c485eb64885d1e13094329dc7` | 4612 |
-| `test_reference.py` | `eaa0735bad15efbf317c6f9ca15dce4bf52b516ea1a03fbdca08be1186c93987` | 9062 |
-| `verify.py` | `62e2e5ea8b1cf151b390f11bc3b95541adbc62416397f8979573e20e8779e661` | 14601 |
+| `source-pins/audio-benchmark-platform/plan/INVENTORY.json.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `source-pins/audio-benchmark-platform/plan/audio-sdk/README.md.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `source-pins/audio-benchmark-platform/plan/swarm/VERIFICATION.md.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `source-pins/research/accent-conversion-20261101/README.md.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `source-pins/research/voice-enhancement-20261101/candidate_matrix.csv.license` | `0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47` | 85 |
+| `test_reference.py` | `abd021346cc2044d8f00ff75737f30ed964cc8f2646ca20b021d6070caa6c748` | 9062 |
+| `verify.py` | `0037a255d6ea68366cfd281dfb30b4435b2ce1df8ec0277aac388796cbd600f6` | 14866 |
+| `source-pins/audio-benchmark-platform/plan/INVENTORY.json` | `46d09945deb235cdd948eb48f827aa15fc24ddc8c902668810f7718fc00f889c` | 460777 |
+| `source-pins/audio-benchmark-platform/plan/audio-sdk/README.md` | `f72d6b50a61e7ff469cda0480e8f5ffa93edbfe747a45624db5faad54847be06` | 5705 |
+| `source-pins/audio-benchmark-platform/plan/swarm/VERIFICATION.md` | `3f2631333e4436a6441236a2b21f4d5b45fb3bb3619f600767e22eb957f77910` | 6964 |
+| `source-pins/research/accent-conversion-20261101/README.md` | `c266b6486939b6af0a244358f8273325a23d9ec0733b9ed16686f8e6d25a3a9c` | 16204 |
+| `source-pins/research/voice-enhancement-20261101/candidate_matrix.csv` | `3bcaf35c406f8deeed5560226130579ffe4dbbd60544b59995876e85b589a245` | 40198 |
 <!-- DIGEST_TABLE_ARTIFACTS_END -->
 
 ## Reproduction
