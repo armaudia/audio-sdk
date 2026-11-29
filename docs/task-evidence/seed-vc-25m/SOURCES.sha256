@@ -1,0 +1,25 @@
+# SHA-256 pins for SDK-SEED-VC-25M; all pinned paths are SDK-worktree-relative or task-local.
+# No audioml workspace root, mutable board file, host cache, or external source tree is read or pinned.
+# No seed-uvit-tat-xlsr-tiny, XLS-R, CAMPPlus, HiFT, runtime, or real corpus audio is pinned because none is present.
+ba8cc6cdb85eb69beacac9eefecf6875eb896c101fe573e7730733f56eeb9415  .github/workflows/ci.yml
+af72dba58c79637fb006720aa1a6f9dd3bad3ae1f70520b7151a1f260c659d04  CMakeLists.txt
+f6fdd18f9d5361ab9592015dce1db9733e18674b15bf0c3f657add1416653c69  CONTRACTS.md
+b965bab19a48a82d9c5a67da88b781fa3215f3be4e298607d643445446127a61  README.md
+c6f61bc93dd65da80edd41b69527e401b43a7437a31e8adaf97cc6f4ac9490f8  REUSE.toml
+f168965ade4f342c8a222b15be625551789158891cab24f9ce135a583f2e1766  api/include/audio_sdk/provider_v0.h
+a81f9c74941b3a2e735f1b8f39f6ca0ea610818fc3c402fa2709c4d118fb0ca1  api/include/audio_sdk/session_v0.h
+8c3ec2674373d03d1b60579014a36f90380fe7b0e23710b47d0506045d0b399d  docs/task-evidence/seed-vc-v2-accent-aware-path/contract.json
+1d205d5dc148623e411ca7550bac1d73e95ffd4b7a104dea454707144d770090  docs/task-evidence/seed-vc-v2-accent-aware-path/report.json
+64d229ef4bc1c11b007eb4fd828846c57121467e7e530a0fd45e135507f9bc9f  scripts/ci.py
+09e0918f86775db4331a668231b3879eac615e1e0d7618e5aef6c0430393150e  docs/task-evidence/seed-vc-25m/LICENSES.md
+6790bf8694ce72c98770308cb57d44a4f0c8d6b99b0444cb4bc46388e87f54b3  docs/task-evidence/seed-vc-25m/README.md
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/seed-vc-25m/SOURCES.sha256.license
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/seed-vc-25m/contract.json.license
+e1bd46cf7c2f2f2879e60a3feef16a79a0d41c4afef7834cac8d250710d84fc6  docs/task-evidence/seed-vc-25m/reference.py
+bb1f31305e6f5ff3d771fd96f2d4743823080d66d48470ab5a9c93f40d5fa7a9  docs/task-evidence/seed-vc-25m/report.json
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/seed-vc-25m/report.json.license
+2dd5f0aa2fedb59b53554cc58a496f2cb5ce5bedf0a28ff550789160da18e7fb  docs/task-evidence/seed-vc-25m/report.json.sha256
+0cee6dbd32d491e605ec18007dec80715aeff3e7a7d90e36361b0261cb42bf47  docs/task-evidence/seed-vc-25m/report.json.sha256.license
+2a40d5dbea672b9f8b1c63b1d2661a0a05494ed35124a3e746bc85dff8a29d15  docs/task-evidence/seed-vc-25m/run.py
+d656c997d57eed923da8b6180a441130249fe1f3d36944e1e78ac432a62e398f  docs/task-evidence/seed-vc-25m/test_reference.py
+932da0b684eb84c6429469735076764c989389b69f14e00a61a585005c9d8994  docs/task-evidence/seed-vc-25m/verify.py
