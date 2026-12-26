@@ -16,7 +16,7 @@
 
 #define AS_REGISTRY_MAGIC 0x41535230u /* "ASR0" */
 #define AS_SESSION_MAGIC 0x41535330u  /* "ASS0" */
-#define AS_MAX_PROVIDERS 16u
+#define AS_INITIAL_PROVIDER_CAPACITY 16u
 #define AS_QUEUE_FRAMES 3u
 #define AS_DRAIN_BOUND 1024u
 
@@ -48,8 +48,9 @@ typedef struct as_provider_entry {
 struct as_registry_v0 {
     uint32_t magic;
     pthread_mutex_t lock;
-    as_provider_entry providers[AS_MAX_PROVIDERS];
+    as_provider_entry **providers;
     uint32_t provider_count;
+    uint32_t provider_capacity;
     int frozen;
     _Atomic uint32_t session_count;
 };

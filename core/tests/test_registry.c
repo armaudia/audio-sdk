@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MPL-2.0
  */
 #include "test_common.h"
+#include "expected-provider-ids.h"
 
 int main(void) {
     as_registry_v0 *registry = NULL;
@@ -23,7 +24,15 @@ int main(void) {
     CHECK(strcmp(id, "speex.ns.v0") == 0);
     CHECK(as_provider_id_at_v0(registry, 1, id, sizeof(id), NULL) == AS_OK);
     CHECK(strcmp(id, "dsp.highpass80.v0") == 0);
-    CHECK(as_provider_id_at_v0(registry, 2, id, sizeof(id), &required) == AS_END_OF_STREAM);
+    const uint32_t expected_count = sizeof(kExpectedProviderIds) / sizeof(kExpectedProviderIds[0]);
+    for (uint32_t i = 0; i < expected_count; ++i) {
+        CHECK(as_provider_id_at_v0(registry, i, id, sizeof(id), NULL) == AS_OK);
+        CHECK(strcmp(id, kExpectedProviderIds[i]) == 0);
+        CHECK(as_query_provider_v0(registry, id, (uint32_t)strlen(id),
+                                    NULL, 0, &required) == AS_OK);
+        CHECK(required > 2);
+    }
+    CHECK(as_provider_id_at_v0(registry, expected_count, id, sizeof(id), &required) == AS_END_OF_STREAM);
     CHECK(required == 0);
     CHECK(as_registry_close_v0(&registry) == AS_OK);
     CHECK(registry == NULL);

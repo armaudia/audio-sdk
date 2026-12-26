@@ -43,6 +43,29 @@ jobs:
             build/ci/candidate/verification/
             build/ci/candidate/candidate-manifest.json
           if-no-files-found: warn
+  reference-discovery:
+    name: build-selected providers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify a selective reference build
+        run: |
+          cmake -S . -B build/reference-selective -DCMAKE_BUILD_TYPE=Release \
+            -DAS_REFERENCE_PROVIDERS=classical-wiener-denoising
+          cmake --build build/reference-selective --parallel 4 --target as_test_registry as_test_registry_shared
+          ctest --test-dir build/reference-selective --output-on-failure -R '^as_test_registry(_shared)?$'
+      - name: Verify every compiled reference and registry growth
+        run: |
+          cmake -S . -B build/reference-all -DCMAKE_BUILD_TYPE=Release -DAS_REFERENCE_PROVIDERS=all
+          cmake --build build/reference-all --parallel 4
+          ctest --test-dir build/reference-all --output-on-failure --timeout 60
   windows:
     name: build (windows-2025)
     runs-on: windows-2025
@@ -187,7 +210,7 @@ jobs:
   quality:
     name: quality
     if: always()
-    needs: [build, windows, wasm, sanitizers, licensing]
+    needs: [build, reference-discovery, windows, wasm, sanitizers, licensing]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass

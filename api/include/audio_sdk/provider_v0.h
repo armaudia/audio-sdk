@@ -206,8 +206,9 @@ AS_API as_status_v0 AS_CALL as_sha256_hex_v0(const void *bytes, uint64_t length,
 
 /* ---- registry ---------------------------------------------------------- */
 
-/* Creates an empty registry and installs the SDK reference providers.
- * No mutable global default registry exists. */
+/* Creates a registry and registers the providers compiled into this SDK build.
+ * No mutable global default registry exists. Registration is control-thread
+ * work; it grows as needed until the first session freezes the registry. */
 AS_API as_status_v0 AS_CALL as_registry_create_v0(as_registry_v0 **out,
                                                   as_error_v0 *error);
 /* AS_BUSY while any session created from this registry is alive. */
@@ -230,7 +231,10 @@ AS_API as_status_v0 AS_CALL as_query_provider_v0(
 
 /* Copies the provider ID at a zero-based index in registration order.
  * AS_END_OF_STREAM means no provider at that index. Buffer sizing follows
- * as_query_provider_v0. Enumerate after registration for a complete catalog.
+ * as_query_provider_v0. Enumerate after registration for the selected binary
+ * and loaded modules. Query each ID's descriptor for required assets and
+ * supported modes; an ID is not a promise that session creation will succeed.
+ * Unbuilt implementations and host pipeline recipes are not provider IDs.
  * Control thread only. */
 AS_API as_status_v0 AS_CALL as_provider_id_at_v0(
     as_registry_v0 *registry, uint32_t index, char *buffer, uint32_t capacity,
