@@ -31,7 +31,18 @@ int main(void) {
         CHECK(as_query_provider_v0(registry, id, (uint32_t)strlen(id),
                                     NULL, 0, &required) == AS_OK);
         CHECK(required > 2);
+        uint32_t group = AS_PROVIDER_GROUP_OTHER;
+        uint32_t asset_count = 0;
+        CHECK(as_provider_metadata_at_v0(registry, i, &group, &asset_count) == AS_OK);
+        CHECK(group == kExpectedProviderGroups[i]);
+        CHECK(as_provider_group_name_v0(group) != NULL);
+        char descriptor[AS_MAX_CONTROL_BYTES + 1u];
+        CHECK(as_query_provider_v0(registry, id, (uint32_t)strlen(id),
+                                    descriptor, sizeof(descriptor), NULL) == AS_OK);
+        CHECK((asset_count == 0) == (strstr(descriptor, "\"required_assets\":[]") != NULL));
     }
+    CHECK(as_provider_metadata_at_v0(registry, expected_count, NULL, NULL) == AS_END_OF_STREAM);
+    CHECK(as_provider_group_name_v0(UINT32_MAX) == NULL);
     CHECK(as_provider_id_at_v0(registry, expected_count, id, sizeof(id), &required) == AS_END_OF_STREAM);
     CHECK(required == 0);
     CHECK(as_registry_close_v0(&registry) == AS_OK);

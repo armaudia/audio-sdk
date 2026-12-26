@@ -138,7 +138,7 @@ descriptors = {
     },
 }
 
-output = ['/* SPDX-' 'FileCopyrightText: 2026 Tsakanyan Hovhannes\n * SPDX-' 'License-Identifier: MPL-2.0 */\n#include "core/as_internal.h"\n']
+output = ['/* SPDX-' 'FileCopyrightText: 2026 Tsakanyan Hovhannes\n * SPDX-' 'License-Identifier: MPL-2.0 */\n#include "core/as_internal.h"\n#include "reference-registry.h"\n']
 catalog = {}
 register = [
     'as_status_v0 as_registry_register_builtins(as_registry_v0 *registry, as_error_v0 *error) {',
@@ -169,7 +169,20 @@ for key, descriptor in descriptors.items():
         f'        status = as_registry_register_builtin_v0(registry, as_{key}_provider_table(),',
         f'                                                {name}, {name}_length, error);',
     ])
-register.extend(['    return status;', '}', ''])
+# Categories are metadata, not fields in the immutable provider descriptors.
+groups = {"speex": "AS_PROVIDER_GROUP_NOISE_VAD",
+          "highpass": "AS_PROVIDER_GROUP_DYNAMICS_EQ"}
+for key, descriptor in descriptors.items():
+    provider_id = descriptor["provider_id"]
+    register.extend([
+        '    if (status == AS_OK)',
+        f'        status = as_provider_set_group_v0(registry, "{provider_id}",',
+        f'            (uint32_t)(sizeof("{provider_id}") - 1u), {groups[key]}, error);',
+    ])
+register.extend([
+    '    if (status == AS_OK)',
+    '        status = as_register_build_references(registry, error);',
+    '    return status;', '}', ''])
 output.append("\n".join(register))
 
 output.append(

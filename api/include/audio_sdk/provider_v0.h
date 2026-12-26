@@ -240,6 +240,43 @@ AS_API as_status_v0 AS_CALL as_provider_id_at_v0(
     as_registry_v0 *registry, uint32_t index, char *buffer, uint32_t capacity,
     uint32_t *required_size);
 
+/* Feature test for optional source-linked modules. */
+#define AS_HAS_PROVIDER_GROUP_METADATA_V0 1
+
+/* Display categories are orthogonal to the provider ABI and qualification.
+ * Numeric values are stable across builds. External registrants begin in
+ * OTHER and may set a category before the registry is frozen. */
+enum as_provider_group_v0 {
+    AS_PROVIDER_GROUP_OTHER = 0,
+    AS_PROVIDER_GROUP_NOISE_VAD = 1,
+    AS_PROVIDER_GROUP_ECHO_DEREVERB = 2,
+    AS_PROVIDER_GROUP_FEEDBACK = 3,
+    AS_PROVIDER_GROUP_DYNAMICS_EQ = 4,
+    AS_PROVIDER_GROUP_RESTORATION_PLC = 5,
+    AS_PROVIDER_GROUP_TIME_SCALE_PITCH = 6,
+    AS_PROVIDER_GROUP_PCM_RESAMPLING = 7
+};
+
+/* Returns a stable, NUL-terminated display label, or NULL for an invalid
+ * category. Group values do not imply that an implementation is qualified. */
+AS_API const char *AS_CALL as_provider_group_name_v0(uint32_t group);
+
+/* Set the display group for an already registered provider. Mutation follows
+ * as_register_provider_v0: AS_BUSY once the first session freezes the registry,
+ * AS_UNSUPPORTED for an unregistered ID, and AS_INVALID_ARGUMENT for invalid
+ * input or group. Control thread only. */
+AS_API as_status_v0 AS_CALL as_provider_set_group_v0(
+    as_registry_v0 *registry, const char *provider_id,
+    uint32_t provider_id_length, uint32_t group, as_error_v0 *error);
+
+/* Metadata at the same zero-based registration index as as_provider_id_at_v0.
+ * Both output pointers are optional. Required asset count is declared by the
+ * descriptor; it is not a session readiness or entitlement check.
+ * AS_END_OF_STREAM means no provider at that index. Control thread only. */
+AS_API as_status_v0 AS_CALL as_provider_metadata_at_v0(
+    as_registry_v0 *registry, uint32_t index, uint32_t *group,
+    uint32_t *required_asset_count);
+
 /* The session facade is declared in audio_sdk/session_v0.h, which includes
  * this header. */
 

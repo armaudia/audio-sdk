@@ -41,8 +41,14 @@ including the two built-ins, the two fixed narrow-notch presets and the two
 logistic-feedback variants. A selective build does not register the excluded
 providers. `as_provider_id_at_v0` enumerates IDs; use
 `as_query_provider_v0` for each descriptor's format, modes, platform and
-required assets. Registration does not prove that assets are available or a
-session can be opened. Registry storage grows on the control thread until
+required assets. Use `as_provider_metadata_at_v0` at the same index to read
+the display group and declared asset count, and `as_provider_group_name_v0`
+for the group label. Categories match the README (noise/VAD, echo/dereverb,
+feedback, dynamics/EQ, restoration, time-scale, and PCM/resampling).
+External provider packs can assign their category with
+`as_provider_set_group_v0` before the first session. Ungrouped external
+providers appear under Other. Registration does not prove that assets are
+available or a session can be opened. Registry storage grows on the control thread until
 registration closes on the first session; it has no fixed 16-provider limit.
 
 These are opt-in research fixtures, including synthetic surrogates, not

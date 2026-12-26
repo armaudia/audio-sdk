@@ -278,6 +278,70 @@ as_status_v0 AS_CALL as_provider_id_at_v0(as_registry_v0 *registry, uint32_t ind
     return status;
 }
 
+const char *AS_CALL as_provider_group_name_v0(uint32_t group) {
+    switch (group) {
+        case AS_PROVIDER_GROUP_OTHER: return "Other";
+        case AS_PROVIDER_GROUP_NOISE_VAD: return "Noise suppression and voice activity";
+        case AS_PROVIDER_GROUP_ECHO_DEREVERB: return "Echo cancellation and dereverberation";
+        case AS_PROVIDER_GROUP_FEEDBACK: return "Acoustic feedback suppression";
+        case AS_PROVIDER_GROUP_DYNAMICS_EQ: return "Dynamics, EQ and loudness";
+        case AS_PROVIDER_GROUP_RESTORATION_PLC: return "Restoration and packet loss concealment";
+        case AS_PROVIDER_GROUP_TIME_SCALE_PITCH: return "Time-scale modification and pitch";
+        case AS_PROVIDER_GROUP_PCM_RESAMPLING: return "PCM and resampling";
+        default: return NULL;
+    }
+}
+
+as_status_v0 AS_CALL as_provider_set_group_v0(
+    as_registry_v0 *registry, const char *provider_id,
+    uint32_t provider_id_length, uint32_t group, as_error_v0 *error) {
+    as_error_clear(error);
+    if (registry == NULL || registry->magic != AS_REGISTRY_MAGIC ||
+        !as_valid_id(provider_id, provider_id_length) ||
+        as_provider_group_name_v0(group) == NULL) {
+        as_error_set(error, AS_INVALID_ARGUMENT, "group", "invalid registry, provider ID or group");
+        return AS_INVALID_ARGUMENT;
+    }
+    pthread_mutex_lock(&registry->lock);
+    as_status_v0 status = AS_OK;
+    if (registry->frozen) {
+        status = AS_BUSY;
+        as_error_set(error, status, "registry", "registry mutation is closed after the first session");
+    } else {
+        as_provider_entry *entry = as_registry_lookup(registry, provider_id, provider_id_length);
+        if (entry != NULL) entry->group = group;
+        else {
+            status = AS_UNSUPPORTED;
+            as_error_set(error, status, "provider_id", "provider is not registered");
+        }
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
+}
+
+as_status_v0 AS_CALL as_provider_metadata_at_v0(
+    as_registry_v0 *registry, uint32_t index, uint32_t *group,
+    uint32_t *required_asset_count) {
+    if (group != NULL) *group = AS_PROVIDER_GROUP_OTHER;
+    if (required_asset_count != NULL) *required_asset_count = 0;
+    if (registry == NULL || registry->magic != AS_REGISTRY_MAGIC) return AS_INVALID_ARGUMENT;
+    pthread_mutex_lock(&registry->lock);
+    as_status_v0 status = AS_END_OF_STREAM;
+    if (index < registry->provider_count) {
+        const as_provider_entry *entry = registry->providers[index];
+        if (group != NULL) *group = entry->group;
+        if (required_asset_count != NULL) {
+            const uint32_t assets = as_json_get(&entry->descriptor_doc,
+                                               entry->descriptor_root, "required_assets");
+            if (assets != AS_JSON_NO_INDEX)
+                *required_asset_count = entry->descriptor_doc.nodes[assets].child_count;
+        }
+        status = AS_OK;
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
+}
+
 as_status_v0 AS_CALL as_provider_digest_v0(as_registry_v0 *registry,
                                            const char *provider_id,
                                            uint32_t provider_id_length,

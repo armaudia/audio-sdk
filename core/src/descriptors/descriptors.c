@@ -20,6 +20,12 @@ as_status_v0 as_registry_register_builtins(as_registry_v0 *registry, as_error_v0
         status = as_registry_register_builtin_v0(registry, as_highpass_provider_table(),
                                                 as_highpass_descriptor, as_highpass_descriptor_length, error);
     if (status == AS_OK)
+        status = as_provider_set_group_v0(registry, "speex.ns.v0",
+            (uint32_t)(sizeof("speex.ns.v0") - 1u), AS_PROVIDER_GROUP_NOISE_VAD, error);
+    if (status == AS_OK)
+        status = as_provider_set_group_v0(registry, "dsp.highpass80.v0",
+            (uint32_t)(sizeof("dsp.highpass80.v0") - 1u), AS_PROVIDER_GROUP_DYNAMICS_EQ, error);
+    if (status == AS_OK)
         status = as_register_build_references(registry, error);
     return status;
 }

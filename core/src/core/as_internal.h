@@ -42,6 +42,7 @@ typedef struct as_provider_entry {
     uint32_t native_hop;
     uint32_t max_drain_calls;
     uint32_t execution_modes; /* bit 1 << mode */
+    uint32_t group; /* as_provider_group_v0; zero initializes to OTHER */
     int callback_safe;
 } as_provider_entry;
 
