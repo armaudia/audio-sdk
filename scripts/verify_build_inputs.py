@@ -13,6 +13,9 @@ def runtime_inputs(root: Path) -> list[Path]:
     paths = {
         root / "CMakeLists.txt",
         root / "api/CMakeLists.txt",
+        root / "cmake/reference-providers.cmake",
+        root / "cmake/reference-registry.h.in",
+        root / "cmake/expected-provider-ids.h.in",
         root / "deps/lock.json",
         root / "docs/migration/source-allocation.csv",
     }

@@ -8,8 +8,31 @@
 
 static void free_entry(as_provider_entry *entry) {
     free(entry->descriptor);
-    entry->descriptor = NULL;
-    entry->descriptor_length = 0;
+    free(entry);
+}
+
+/* Entries never move: descriptor JSON arena pointers and session references
+ * remain valid even when the control-thread pointer array grows. */
+static as_provider_entry *allocate_entry(as_registry_v0 *registry,
+                                         as_error_v0 *error) {
+    if (registry->provider_count == registry->provider_capacity) {
+        uint32_t capacity = registry->provider_capacity;
+        if (capacity == UINT32_MAX) goto exhausted;
+        capacity = capacity == 0 ? AS_INITIAL_PROVIDER_CAPACITY :
+            (capacity > UINT32_MAX / 2u ? UINT32_MAX : capacity * 2u);
+        if ((uint64_t)capacity * sizeof(*registry->providers) > SIZE_MAX)
+            goto exhausted;
+        as_provider_entry **entries = realloc(
+            registry->providers, (size_t)capacity * sizeof(*entries));
+        if (entries == NULL) goto exhausted;
+        registry->providers = entries;
+        registry->provider_capacity = capacity;
+    }
+    as_provider_entry *entry = calloc(1, sizeof(*entry));
+    if (entry != NULL) return entry;
+exhausted:
+    as_error_set(error, AS_RESOURCE_EXHAUSTED, "registry", "provider allocation failed");
+    return NULL;
 }
 
 as_status_v0 as_registry_register_builtin_v0(as_registry_v0 *registry,
@@ -23,17 +46,16 @@ as_status_v0 as_registry_register_builtin_v0(as_registry_v0 *registry,
     }
     pthread_mutex_lock(&registry->lock);
     as_status_v0 status = AS_OK;
-    if (registry->provider_count >= AS_MAX_PROVIDERS) {
-        as_error_set(error, AS_RESOURCE_EXHAUSTED, "registry", "provider limit reached");
+    as_provider_entry *entry = allocate_entry(registry, error);
+    if (entry == NULL) {
         status = AS_RESOURCE_EXHAUSTED;
     } else {
-        as_provider_entry *entry = &registry->providers[registry->provider_count];
-        memset(entry, 0, sizeof(*entry));
         entry->descriptor = (char *)malloc(descriptor_length + 1u);
         if (entry->descriptor == NULL) {
             as_error_set(error, AS_RESOURCE_EXHAUSTED, "descriptor",
                          "descriptor allocation failed");
             status = AS_RESOURCE_EXHAUSTED;
+            free_entry(entry);
         } else {
             memcpy(entry->descriptor, descriptor, descriptor_length);
             entry->descriptor[descriptor_length] = '\0';
@@ -43,7 +65,7 @@ as_status_v0 as_registry_register_builtin_v0(as_registry_v0 *registry,
                                             entry, error);
             if (status == AS_OK) {
                 entry->table = *table;
-                registry->provider_count++;
+                registry->providers[registry->provider_count++] = entry;
             } else {
                 free_entry(entry);
             }
@@ -58,7 +80,7 @@ as_provider_entry *as_registry_lookup(as_registry_v0 *registry,
                                       uint32_t provider_id_length) {
     if (registry == NULL || registry->magic != AS_REGISTRY_MAGIC) return NULL;
     for (uint32_t i = 0; i < registry->provider_count; ++i) {
-        as_provider_entry *entry = &registry->providers[i];
+        as_provider_entry *entry = registry->providers[i];
         if (entry->provider_id_length == provider_id_length &&
             memcmp(entry->provider_id, provider_id, provider_id_length) == 0) {
             return entry;
@@ -91,8 +113,9 @@ as_status_v0 AS_CALL as_registry_create_v0(as_registry_v0 **out,
     as_status_v0 status = as_registry_register_builtins(registry, error);
     if (status != AS_OK) {
         for (uint32_t i = 0; i < registry->provider_count; ++i)
-            free_entry(&registry->providers[i]);
+            free_entry(registry->providers[i]);
         pthread_mutex_destroy(&registry->lock);
+        free(registry->providers);
         free(registry);
         return status;
     }
@@ -110,7 +133,9 @@ as_status_v0 AS_CALL as_registry_close_v0(as_registry_v0 **registry) {
     if (atomic_load(&self->session_count) != 0u) return AS_BUSY;
     pthread_mutex_lock(&self->lock);
     for (uint32_t i = 0; i < self->provider_count; ++i)
-        free_entry(&self->providers[i]);
+        free_entry(self->providers[i]);
+    free(self->providers);
+    self->providers = NULL;
     self->provider_count = 0;
     self->magic = 0;
     pthread_mutex_unlock(&self->lock);
@@ -185,21 +210,19 @@ as_status_v0 AS_CALL as_register_provider_v0(as_registry_v0 *registry,
                      "provider ID is already registered");
         return AS_DUPLICATE;
     }
-    if (registry->provider_count >= AS_MAX_PROVIDERS) {
+    as_provider_entry *entry = allocate_entry(registry, error);
+    if (entry == NULL) {
         pthread_mutex_unlock(&registry->lock);
         free(copy);
-        as_error_set(error, AS_RESOURCE_EXHAUSTED, "registry",
-                     "provider limit reached");
         return AS_RESOURCE_EXHAUSTED;
     }
-    as_provider_entry *entry = &registry->providers[registry->provider_count];
     parsed.descriptor = copy;
     parsed.descriptor_length = descriptor_length;
     parsed.table = *table;
     as_sha256(copy, descriptor_length, parsed.descriptor_digest);
     *entry = parsed;
     as_json_doc_copy(&entry->descriptor_doc, &parsed.descriptor_doc);
-    registry->provider_count++;
+    registry->providers[registry->provider_count++] = entry;
     pthread_mutex_unlock(&registry->lock);
     return AS_OK;
 }
@@ -239,7 +262,7 @@ as_status_v0 AS_CALL as_provider_id_at_v0(as_registry_v0 *registry, uint32_t ind
     pthread_mutex_lock(&registry->lock);
     as_status_v0 status = AS_END_OF_STREAM;
     if (index < registry->provider_count) {
-        const as_provider_entry *entry = &registry->providers[index];
+        const as_provider_entry *entry = registry->providers[index];
         const uint32_t required = entry->provider_id_length + 1u;
         if (required_size != NULL) *required_size = required;
         status = AS_OK;
@@ -255,6 +278,70 @@ as_status_v0 AS_CALL as_provider_id_at_v0(as_registry_v0 *registry, uint32_t ind
     return status;
 }
 
+const char *AS_CALL as_provider_group_name_v0(uint32_t group) {
+    switch (group) {
+        case AS_PROVIDER_GROUP_OTHER: return "Other";
+        case AS_PROVIDER_GROUP_NOISE_VAD: return "Noise suppression and voice activity";
+        case AS_PROVIDER_GROUP_ECHO_DEREVERB: return "Echo cancellation and dereverberation";
+        case AS_PROVIDER_GROUP_FEEDBACK: return "Acoustic feedback suppression";
+        case AS_PROVIDER_GROUP_DYNAMICS_EQ: return "Dynamics, EQ and loudness";
+        case AS_PROVIDER_GROUP_RESTORATION_PLC: return "Restoration and packet loss concealment";
+        case AS_PROVIDER_GROUP_TIME_SCALE_PITCH: return "Time-scale modification and pitch";
+        case AS_PROVIDER_GROUP_PCM_RESAMPLING: return "PCM and resampling";
+        default: return NULL;
+    }
+}
+
+as_status_v0 AS_CALL as_provider_set_group_v0(
+    as_registry_v0 *registry, const char *provider_id,
+    uint32_t provider_id_length, uint32_t group, as_error_v0 *error) {
+    as_error_clear(error);
+    if (registry == NULL || registry->magic != AS_REGISTRY_MAGIC ||
+        !as_valid_id(provider_id, provider_id_length) ||
+        as_provider_group_name_v0(group) == NULL) {
+        as_error_set(error, AS_INVALID_ARGUMENT, "group", "invalid registry, provider ID or group");
+        return AS_INVALID_ARGUMENT;
+    }
+    pthread_mutex_lock(&registry->lock);
+    as_status_v0 status = AS_OK;
+    if (registry->frozen) {
+        status = AS_BUSY;
+        as_error_set(error, status, "registry", "registry mutation is closed after the first session");
+    } else {
+        as_provider_entry *entry = as_registry_lookup(registry, provider_id, provider_id_length);
+        if (entry != NULL) entry->group = group;
+        else {
+            status = AS_UNSUPPORTED;
+            as_error_set(error, status, "provider_id", "provider is not registered");
+        }
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
+}
+
+as_status_v0 AS_CALL as_provider_metadata_at_v0(
+    as_registry_v0 *registry, uint32_t index, uint32_t *group,
+    uint32_t *required_asset_count) {
+    if (group != NULL) *group = AS_PROVIDER_GROUP_OTHER;
+    if (required_asset_count != NULL) *required_asset_count = 0;
+    if (registry == NULL || registry->magic != AS_REGISTRY_MAGIC) return AS_INVALID_ARGUMENT;
+    pthread_mutex_lock(&registry->lock);
+    as_status_v0 status = AS_END_OF_STREAM;
+    if (index < registry->provider_count) {
+        const as_provider_entry *entry = registry->providers[index];
+        if (group != NULL) *group = entry->group;
+        if (required_asset_count != NULL) {
+            const uint32_t assets = as_json_get(&entry->descriptor_doc,
+                                               entry->descriptor_root, "required_assets");
+            if (assets != AS_JSON_NO_INDEX)
+                *required_asset_count = entry->descriptor_doc.nodes[assets].child_count;
+        }
+        status = AS_OK;
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
+}
+
 as_status_v0 AS_CALL as_provider_digest_v0(as_registry_v0 *registry,
                                            const char *provider_id,
                                            uint32_t provider_id_length,
@@ -264,9 +351,14 @@ as_status_v0 AS_CALL as_provider_digest_v0(as_registry_v0 *registry,
         !as_valid_id(provider_id, provider_id_length)) {
         return AS_INVALID_ARGUMENT;
     }
+    pthread_mutex_lock(&registry->lock);
     as_provider_entry *entry =
         as_registry_lookup(registry, provider_id, provider_id_length);
-    if (entry == NULL) return AS_UNSUPPORTED;
-    as_hex(entry->descriptor_digest, hex_out);
-    return AS_OK;
+    as_status_v0 status = AS_UNSUPPORTED;
+    if (entry != NULL) {
+        as_hex(entry->descriptor_digest, hex_out);
+        status = AS_OK;
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
 }

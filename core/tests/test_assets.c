@@ -54,6 +54,46 @@ int main(void) {
     CHECK(as_registry_create_v0(&registry, &error) == AS_OK);
     CHECK(as_register_provider_v0(registry, &kTable, kDescriptor,
           (uint32_t)sizeof(kDescriptor) - 1u, &error) == AS_OK);
+    CHECK(as_provider_set_group_v0(registry, "test.asset.v0", 13,
+                                   AS_PROVIDER_GROUP_PCM_RESAMPLING, &error) == AS_OK);
+    CHECK(as_provider_set_group_v0(registry, "test.asset.v0", 13,
+                                   UINT32_MAX, &error) == AS_INVALID_ARGUMENT);
+    CHECK(as_provider_set_group_v0(registry, "test.missing.v0", 15,
+                                   AS_PROVIDER_GROUP_OTHER, &error) == AS_UNSUPPORTED);
+    // Force multiple registry capacity increases. Existing parsed descriptor
+    // arenas must remain valid across growth, including the first asset entry.
+    uint32_t base_count = 0;
+    for (;;) {
+        uint32_t size = 0;
+        as_status_v0 status = as_provider_id_at_v0(registry, base_count, NULL, 0, &size);
+        if (status == AS_END_OF_STREAM) break;
+        CHECK(status == AS_OK && size > 1);
+        ++base_count;
+    }
+    char descriptor[sizeof(kDescriptor)];
+    memcpy(descriptor, kDescriptor, sizeof(kDescriptor));
+    char *id_position = strstr(descriptor, "test.asset.v0");
+    CHECK(id_position != NULL);
+    for (uint32_t i = 0; i < 100; ++i) {
+        char id[14];
+        CHECK(snprintf(id, sizeof(id), "test.%05u.v0", (unsigned)i) == 13);
+        memcpy(id_position, id, 13);
+        CHECK(as_register_provider_v0(registry, &kTable, descriptor,
+              (uint32_t)sizeof(descriptor) - 1u, &error) == AS_OK);
+        char enumerated[AS_MAX_PROVIDER_ID + 1u];
+        CHECK(as_provider_id_at_v0(registry, base_count + i, enumerated,
+                                     sizeof(enumerated), NULL) == AS_OK);
+        CHECK(strcmp(enumerated, id) == 0);
+    }
+    CHECK(as_provider_id_at_v0(registry, base_count + 100, NULL, 0, NULL)
+          == AS_END_OF_STREAM);
+    uint32_t group = AS_PROVIDER_GROUP_OTHER, asset_count = 0;
+    CHECK(as_provider_metadata_at_v0(registry, base_count - 1, &group, &asset_count) == AS_OK);
+    CHECK(group == AS_PROVIDER_GROUP_PCM_RESAMPLING && asset_count == 1);
+    CHECK(as_provider_metadata_at_v0(registry, base_count + 99, &group, &asset_count) == AS_OK);
+    CHECK(group == AS_PROVIDER_GROUP_OTHER && asset_count == 1);
+    CHECK(as_register_provider_v0(registry, &kTable, descriptor,
+          (uint32_t)sizeof(descriptor) - 1u, &error) == AS_DUPLICATE);
     char config[4096]; uint32_t required = 0;
     CHECK(as_effective_config_create_v0(registry, "test.asset.v0", 13,
           AS_MODE_PROCESSING_THREAD, config, sizeof(config), &required,
@@ -71,6 +111,8 @@ int main(void) {
     CHECK(as_session_create_v0(registry, "test.asset.v0", 13, &create_config,
           &session, &error) == AS_OK);
     CHECK(as_session_close_v0(&session) == AS_OK);
+    CHECK(as_provider_set_group_v0(registry, "test.asset.v0", 13,
+                                   AS_PROVIDER_GROUP_OTHER, &error) == AS_BUSY);
     /* A declared external asset that the caller omits fails before creation. */
     as_error_v0_init(&error);
     create_config.assets = NULL;

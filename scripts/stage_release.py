@@ -39,6 +39,9 @@ def stage(root: Path, build: Path, prefix: Path) -> None:
         first = untracked.split(b"\0", 1)[0].decode("utf-8", errors="replace")
         raise ValueError(f"untracked file in CMake release install inputs: {first}")
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
+    if any(line.startswith("AS_REFERENCE_PROVIDERS:STRING=") and line.split("=", 1)[1]
+           for line in cache):
+        raise ValueError("release packaging excludes experimental reference providers")
     key = "CMAKE_HOME_DIRECTORY:INTERNAL="
     home = next((line.removeprefix(key) for line in cache if line.startswith(key)), "")
     if not home or Path(home).resolve() != root:

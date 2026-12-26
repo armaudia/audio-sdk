@@ -1,0 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 Tsakanyan Hovhannes
+ * SPDX-License-Identifier: Apache-2.0 */
+static const char *const kExpectedProviderIds[] = {
+@AS_EXPECTED_IDS@};
+static const uint32_t kExpectedProviderGroups[] = {
+@AS_EXPECTED_GROUPS@};

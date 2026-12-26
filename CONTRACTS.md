@@ -42,6 +42,16 @@ void destroy(void *instance);
 
 `as_provider_id_at_v0(registry, index, buffer, capacity, required_size)` enumerates registered provider IDs in registration order on the control thread, starting at index zero. `AS_END_OF_STREAM` indicates the end. Buffer sizing follows the descriptor query and includes the trailing NUL. Enumerate after loading modules to get the complete registry. A provider ID identifies an immutable implementation; a host may publish named presets that resolve to registered provider IDs and their required assets.
 
+`as_provider_metadata_at_v0(registry, index, group, required_asset_count)`
+returns display metadata for the same registration index, with
+`AS_END_OF_STREAM` at the end; either output pointer may be null. Use
+`as_provider_group_name_v0(group)` for a stable label. A declared asset count
+is not a runtime usability check. `as_provider_set_group_v0` sets the display
+category on an already registered provider, before the first session.
+Group metadata is registry-local and does not alter immutable descriptor
+bytes, provider ABI, descriptor digest, or release qualification. Unbuilt
+providers and host pipeline recipes are not registered by this API.
+
 Linking an external provider does not register it. The application opts in by
 registering it on its own registry before the first session, then selecting its
 ID and a mode advertised by its descriptor. Unregistered IDs and unadvertised

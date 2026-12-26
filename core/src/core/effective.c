@@ -61,8 +61,10 @@ as_status_v0 AS_CALL as_effective_config_create_v0(
                      "registry or provider ID is invalid");
         return AS_INVALID_ARGUMENT;
     }
+    pthread_mutex_lock(&registry->lock);
     as_provider_entry *entry =
         as_registry_lookup(registry, provider_id, provider_id_length);
+    pthread_mutex_unlock(&registry->lock);
     if (entry == NULL) {
         as_error_set(error, AS_UNSUPPORTED, "provider_id",
                      "provider is not registered");

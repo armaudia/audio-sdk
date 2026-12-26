@@ -49,6 +49,8 @@ if(AS_WARNINGS_AS_ERRORS)
     list(APPEND AS_WARNING_FLAGS -Werror)
 endif()
 
+include(cmake/reference-providers.cmake)
+
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/docs/migration/source-allocation.csv"
     AS_SOURCE_ALLOCATION_DIGEST)
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/deps/lock.json"
@@ -66,6 +68,10 @@ file(GLOB AS_PROVIDER_METADATA_INPUTS CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/core/providers/*/config/*.json")
 list(APPEND AS_RUNTIME_INPUTS
     ${AS_PROVIDER_METADATA_INPUTS}
+    ${AS_REFERENCE_INPUTS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/reference-providers.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/reference-registry.h.in"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/expected-provider-ids.h.in"
     "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/api/CMakeLists.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/deps/lock.json"
@@ -90,7 +96,7 @@ string(SHA256 AS_RUNTIME_INPUTS_DIGEST "${AS_RUNTIME_INPUTS_IDENTITY}")
 string(JOIN " " AS_WARNING_FLAGS_TEXT ${AS_WARNING_FLAGS})
 string(TOUPPER "${CMAKE_BUILD_TYPE}" AS_BUILD_TYPE_UPPER)
 set(AS_BUILD_FLAGS_METADATA
-    "${CMAKE_C_FLAGS}|${CMAKE_C_FLAGS_${AS_BUILD_TYPE_UPPER}}|${AS_WARNING_FLAGS_TEXT}|${CMAKE_CXX_FLAGS}|${CMAKE_CXX_FLAGS_${AS_BUILD_TYPE_UPPER}}|AS_ENABLE_SANITIZERS=${AS_ENABLE_SANITIZERS}|AS_ENABLE_TSAN=${AS_ENABLE_TSAN}|AS_WARNINGS_AS_ERRORS=${AS_WARNINGS_AS_ERRORS}|AS_BUILD_CONFORMANCE=${AS_BUILD_CONFORMANCE}|AS_BUILD_SHARED=${AS_BUILD_SHARED}")
+    "${CMAKE_C_FLAGS}|${CMAKE_C_FLAGS_${AS_BUILD_TYPE_UPPER}}|${AS_WARNING_FLAGS_TEXT}|${CMAKE_CXX_FLAGS}|${CMAKE_CXX_FLAGS_${AS_BUILD_TYPE_UPPER}}|AS_ENABLE_SANITIZERS=${AS_ENABLE_SANITIZERS}|AS_ENABLE_TSAN=${AS_ENABLE_TSAN}|AS_WARNINGS_AS_ERRORS=${AS_WARNINGS_AS_ERRORS}|AS_BUILD_CONFORMANCE=${AS_BUILD_CONFORMANCE}|AS_BUILD_SHARED=${AS_BUILD_SHARED}|AS_REFERENCE_PROVIDERS=${AS_REFERENCE_SELECTED}")
 string(SHA256 AS_BUILD_FLAGS_DIGEST "${AS_BUILD_FLAGS_METADATA}")
 set(AS_BUILD_METADATA
     "${PROJECT_VERSION}|${CMAKE_C_COMPILER_ID}|${CMAKE_C_COMPILER_VERSION}|${CMAKE_CXX_COMPILER_ID}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_BUILD_TYPE}|${CMAKE_SYSTEM_NAME}|${CMAKE_SYSTEM_PROCESSOR}|${CMAKE_OSX_ARCHITECTURES}|${CMAKE_OSX_DEPLOYMENT_TARGET}|${CMAKE_C_COMPILER_TARGET}|${CMAKE_CXX_COMPILER_TARGET}|${CMAKE_SYSROOT}|${AS_BUILD_FLAGS_DIGEST}|${AS_RUNTIME_INPUTS_DIGEST}|${AS_SOURCE_ALLOCATION_DIGEST}|${AS_DEPENDENCY_LOCK_DIGEST}|speexdsp-7a158783df74efe7c2d1c6ee8363c1e695c71226")
@@ -114,7 +120,8 @@ set(AS_CORE_SOURCES
     core/src/api/provider_call.c
     core/src/api/session.c
     core/src/api/worker.c
-    core/src/descriptors/descriptors.c)
+    core/src/descriptors/descriptors.c
+    ${AS_REFERENCE_SOURCES})
 
 add_library(audio-sdk-core STATIC ${AS_CORE_SOURCES})
 set(AS_LIBRARY_TARGETS audio-sdk-core)
@@ -131,7 +138,7 @@ foreach(target IN LISTS AS_LIBRARY_TARGETS)
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/api/include>
             $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/src")
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/src" "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_options(${target} PRIVATE ${AS_WARNING_FLAGS})
     target_compile_definitions(${target} PRIVATE
         AS_BUILDING_LIBRARY
@@ -205,6 +212,14 @@ if(AS_BUILD_TESTS)
 
     as_add_test(as_test_canonical core/tests/test_canonical.c)
     as_add_test(as_test_registry core/tests/test_registry.c)
+    target_include_directories(as_test_registry PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    if(AS_BUILD_SHARED)
+        add_executable(as_test_registry_shared core/tests/test_registry.c)
+        target_link_libraries(as_test_registry_shared PRIVATE audio_sdk_shared)
+        target_include_directories(as_test_registry_shared PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        target_compile_options(as_test_registry_shared PRIVATE ${AS_WARNING_FLAGS})
+        add_test(NAME as_test_registry_shared COMMAND as_test_registry_shared)
+    endif()
     as_add_test(as_test_session core/tests/test_session.c)
     as_add_test(as_test_timing core/tests/test_timing.c)
     as_add_test(as_test_queues core/tests/test_queues.c)

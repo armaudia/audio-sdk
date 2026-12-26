@@ -20,6 +20,44 @@ See the [public contract](CONTRACTS.md) and the [provider integration guide](doc
 for input format, lifecycle and timing requirements. The host handles audio I/O,
 sample-rate conversion, and any sequencing across providers.
 
+## Build-selected provider discovery (developer reference builds)
+
+A fresh registry enumerates only providers compiled into its selected SDK
+binary, in registration order, followed by any explicitly registered
+source-linked providers. The release configuration remains the two admitted
+built-ins above. Developer builds can add task-local reference providers:
+
+```sh
+cmake -S . -B build/ref-all -DAS_REFERENCE_PROVIDERS=all
+cmake --build build/ref-all
+# Or select individual task-evidence directory names:
+cmake -S . -B build/ref-selected \
+  '-DAS_REFERENCE_PROVIDERS=classical-wiener-denoising;de-esser'
+cmake --build build/ref-selected
+```
+
+The full opt-in build compiles 26 C reference adapters and registers 30 IDs
+including the two built-ins, the two fixed narrow-notch presets and the two
+logistic-feedback variants. A selective build does not register the excluded
+providers. `as_provider_id_at_v0` enumerates IDs; use
+`as_query_provider_v0` for each descriptor's format, modes, platform and
+required assets. Use `as_provider_metadata_at_v0` at the same index to read
+the display group and declared asset count, and `as_provider_group_name_v0`
+for the group label. Categories match the README (noise/VAD, echo/dereverb,
+feedback, dynamics/EQ, restoration, time-scale, and PCM/resampling).
+External provider packs can assign their category with
+`as_provider_set_group_v0` before the first session. Ungrouped external
+providers appear under Other. Registration does not prove that assets are
+available or a session can be opened. Registry storage grows on the control thread until
+registration closes on the first session; it has no fixed 16-provider limit.
+
+These are opt-in research fixtures, including synthetic surrogates, not
+promoted production providers. Public release staging refuses an opt-in
+reference build. Model rights and assets are not bundled. Unbuilt/deferred
+integrations and standalone host pipeline examples are intentionally absent
+from provider enumeration; host applications discover packaged pipeline
+recipes separately from the SDK's provider IDs.
+
 ## Pipeline examples and recipes
 
 | Example or recipe | Status and scope |
