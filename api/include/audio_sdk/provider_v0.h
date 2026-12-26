@@ -228,6 +228,14 @@ AS_API as_status_v0 AS_CALL as_query_provider_v0(
     uint32_t provider_id_length, char *buffer, uint32_t capacity,
     uint32_t *required_size);
 
+/* Copies the provider ID at a zero-based index in registration order.
+ * AS_END_OF_STREAM means no provider at that index. Buffer sizing follows
+ * as_query_provider_v0. Enumerate after registration for a complete catalog.
+ * Control thread only. */
+AS_API as_status_v0 AS_CALL as_provider_id_at_v0(
+    as_registry_v0 *registry, uint32_t index, char *buffer, uint32_t capacity,
+    uint32_t *required_size);
+
 /* The session facade is declared in audio_sdk/session_v0.h, which includes
  * this header. */
 

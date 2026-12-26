@@ -40,6 +40,8 @@ void destroy(void *instance);
 
 `as_register_provider_v0(registry, table, descriptor_bytes, length, error)` copies immutable descriptor/table on the control thread. Duplicate provider ID is rejected, even if table bytes match. `as_query_provider_v0(registry, id, id_length, buffer, capacity, required_size)` returns descriptor bytes; null buffer/capacity=0 reports required size, insufficient capacity returns RESOURCE_EXHAUSTED without partial output. Registry mutation is forbidden after its first session is created; no global mutable default registry.
 
+`as_provider_id_at_v0(registry, index, buffer, capacity, required_size)` enumerates registered provider IDs in registration order on the control thread, starting at index zero. `AS_END_OF_STREAM` indicates the end. Buffer sizing follows the descriptor query and includes the trailing NUL. Enumerate after loading modules to get the complete registry. A provider ID identifies an immutable implementation; a host may publish named presets that resolve to registered provider IDs and their required assets.
+
 Linking an external provider does not register it. The application opts in by
 registering it on its own registry before the first session, then selecting its
 ID and a mode advertised by its descriptor. Unregistered IDs and unadvertised

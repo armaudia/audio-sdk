@@ -214,16 +214,45 @@ as_status_v0 AS_CALL as_query_provider_v0(as_registry_v0 *registry,
         !as_valid_id(provider_id, provider_id_length)) {
         return AS_INVALID_ARGUMENT;
     }
+    pthread_mutex_lock(&registry->lock);
     as_provider_entry *entry =
         as_registry_lookup(registry, provider_id, provider_id_length);
-    if (entry == NULL) return AS_UNSUPPORTED;
-    const uint32_t required = entry->descriptor_length + 1u;
-    if (required_size != NULL) *required_size = required;
-    if (buffer == NULL || capacity == 0) return AS_OK;
-    if (capacity < required) return AS_RESOURCE_EXHAUSTED;
-    memcpy(buffer, entry->descriptor, entry->descriptor_length);
-    buffer[entry->descriptor_length] = '\0';
-    return AS_OK;
+    as_status_v0 status = AS_UNSUPPORTED;
+    if (entry != NULL) {
+        const uint32_t required = entry->descriptor_length + 1u;
+        if (required_size != NULL) *required_size = required;
+        status = AS_OK;
+        if (buffer != NULL && capacity != 0) {
+            if (capacity < required) status = AS_RESOURCE_EXHAUSTED;
+            else memcpy(buffer, entry->descriptor, required);
+        }
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
+}
+
+as_status_v0 AS_CALL as_provider_id_at_v0(as_registry_v0 *registry, uint32_t index,
+                                        char *buffer, uint32_t capacity,
+                                        uint32_t *required_size) {
+    if (required_size != NULL) *required_size = 0;
+    if (registry == NULL || registry->magic != AS_REGISTRY_MAGIC) return AS_INVALID_ARGUMENT;
+    pthread_mutex_lock(&registry->lock);
+    as_status_v0 status = AS_END_OF_STREAM;
+    if (index < registry->provider_count) {
+        const as_provider_entry *entry = &registry->providers[index];
+        const uint32_t required = entry->provider_id_length + 1u;
+        if (required_size != NULL) *required_size = required;
+        status = AS_OK;
+        if (buffer != NULL && capacity != 0) {
+            if (capacity < required) status = AS_RESOURCE_EXHAUSTED;
+            else {
+                memcpy(buffer, entry->provider_id, entry->provider_id_length);
+                buffer[entry->provider_id_length] = '\0';
+            }
+        }
+    }
+    pthread_mutex_unlock(&registry->lock);
+    return status;
 }
 
 as_status_v0 AS_CALL as_provider_digest_v0(as_registry_v0 *registry,
